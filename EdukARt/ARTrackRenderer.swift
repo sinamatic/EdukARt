@@ -150,6 +150,67 @@ final class ARTrackRenderer {
     private let lineOffset:
         Float = 0.001
 
+    private var previewRoot: Entity?
+
+    // Incremental preview: only the newly accepted segment gets geometry.
+    func appendPreviewSegment(from start: SIMD2<Float>, to end: SIMD2<Float>, parent: Entity) {
+        let delta = end - start
+        let length = simd_length(delta)
+        guard length > 0.001 else { return }
+
+        let root: Entity
+        if let previewRoot, previewRoot.parent === parent {
+            root = previewRoot
+        } else {
+            previewRoot?.removeFromParent()
+            root = Entity()
+            root.name = "ARTrackPreview"
+            parent.addChild(root)
+            previewRoot = root
+        }
+
+        let segment = Entity()
+        let midpoint = (start + end) / 2
+        segment.position = SIMD3<Float>(midpoint.x, floorOffset, midpoint.y)
+        segment.orientation = simd_quatf(angle: atan2(delta.x, delta.y), axis: SIMD3<Float>(0, 1, 0))
+        root.addChild(segment)
+
+        var roadMaterial = UnlitMaterial(color: .black)
+        roadMaterial.blending = .transparent(opacity: .init(floatLiteral: roadOpacity))
+        addPreviewStrip(width: roadWidth, length: length, x: 0, y: 0,
+                        material: roadMaterial, to: segment)
+        addPreviewStrip(width: centerLineWidth * 1.5, length: length, x: 0,
+                        y: lineOffset * 3,
+                        material: UnlitMaterial(color: UIColor(named: "BrandGreen") ?? .systemGreen),
+                        to: segment)
+
+        var edgeMaterial = UnlitMaterial(color: .white)
+        edgeMaterial.blending = .transparent(opacity: .init(floatLiteral: roadEdgeOpacity))
+        let edgeOffset = roadHalfWidth - roadEdgeWidth / 2
+        for side: Float in [-1, 1] {
+            addPreviewStrip(width: roadEdgeWidth, length: length,
+                            x: side * edgeOffset, y: lineOffset * 2,
+                            material: edgeMaterial, to: segment)
+        }
+    }
+
+    func clearPreview(in parent: Entity) {
+        if previewRoot?.parent === parent {
+            previewRoot?.removeFromParent()
+            previewRoot = nil
+        }
+    }
+
+    private func addPreviewStrip(width: Float, length: Float, x: Float, y: Float,
+                                 material: UnlitMaterial, to parent: Entity) {
+        let strip = ModelEntity(
+            mesh: .generateBox(size: SIMD3<Float>(width, 0.002, length)),
+            materials: [material]
+        )
+        strip.position = SIMD3<Float>(x, y, 0)
+        parent.addChild(strip)
+    }
+
     func startLinePose(for trackPoints: [StoredTrackPoint]) -> StartLinePose? {
         let rawPath = trackPoints.map {
             SIMD3<Float>($0.x, floorOffset, $0.z)

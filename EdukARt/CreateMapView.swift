@@ -78,6 +78,8 @@ struct CreateMapView: View {
     @State private var mapName = ""
     @State private var showNameDialog = false
     @State private var hasConfiguredInitialState = false
+    @State private var isRoadRecording = false
+    @State private var roadHint: String?
 
     private let items:
         [MapObjectType] = [
@@ -96,11 +98,11 @@ struct CreateMapView: View {
         ]
 
     private var footerHeight: CGFloat {
-        creationStep == .itemsObstacles ? 250 : 116
+        creationStep == .itemsObstacles ? 250 : (creationStep == .drawRoad ? 190 : 116)
     }
 
     private var showsCamera: Bool {
-        creationStep == .createMap && showNameDialog == false
+        creationStep != .itemsObstacles && showNameDialog == false
     }
 
     private var isEditingExistingMap: Bool {
@@ -120,7 +122,7 @@ struct CreateMapView: View {
 
         case .drawRoad:
 
-            return true
+            return course.rawPoints.count >= 2 || course.trackPoints.count >= 2
 
 
         case .itemsObstacles:
@@ -131,9 +133,15 @@ struct CreateMapView: View {
 
     var body: some View {
         GeometryReader { geometry in
-            let mapSize = geometry.size.width
-            let mapCenterX = geometry.size.width / 2
-            let mapCenterY = geometry.size.height / 2
+            let mapSize = creationStep == .drawRoad
+                ? min(geometry.size.width * 0.38, 160)
+                : geometry.size.width
+            let mapCenterX = creationStep == .drawRoad
+                ? geometry.size.width - mapSize / 2 - 16
+                : geometry.size.width / 2
+            let mapCenterY = creationStep == .drawRoad
+                ? 250 + mapSize / 2
+                : geometry.size.height / 2
             let mapLeftX = mapCenterX - mapSize / 2
             let mapRightX = mapCenterX + mapSize / 2
             let mapTopY = mapCenterY - mapSize / 2
@@ -149,6 +157,7 @@ struct CreateMapView: View {
                     Color.black.opacity(0.5)
                 }
                 .allowsHitTesting(false)
+                .opacity(creationStep == .drawRoad ? 0 : 1)
 
                 if creationStep == .createMap {
 
@@ -213,6 +222,8 @@ struct CreateMapView: View {
                             course,
                         
                         allowsCourseDrawing:
+                                creationStep == .drawRoad && !isRoadRecording,
+                        showsRawTrackPoints:
                                 creationStep == .drawRoad,
                         
                         mapObjects:
@@ -222,7 +233,7 @@ struct CreateMapView: View {
                                 creationStep == .itemsObstacles,
 
                         backgroundColor:
-                            .clear,
+                            creationStep == .drawRoad ? .black.opacity(0.55) : .clear,
 
                         borderColor:
                             .white.opacity(0.7),
@@ -246,6 +257,15 @@ struct CreateMapView: View {
                     )
                 }
                 
+                if creationStep == .drawRoad {
+                    Image(systemName: "plus")
+                        .font(.system(size: 28, weight: .light))
+                        .foregroundStyle(Color("BrandGreen"))
+                        .shadow(color: .black, radius: 2)
+                        .position(x: geometry.size.width / 2, y: geometry.size.height / 2)
+                        .allowsHitTesting(false)
+                }
+
                 stepControls(
                     mapLeftX: mapLeftX,
                     mapRightX: mapRightX,
@@ -396,9 +416,8 @@ struct CreateMapView: View {
         }
     }
 
-    @ViewBuilder
     private var backgroundView: some View {
-        if showsCamera {
+        ZStack {
             CameraARView(
                 eduardModelStore: eduardModelStore,
                 joystickMonitor: joystickMonitor,
@@ -406,12 +425,22 @@ struct CreateMapView: View {
                 mapBuilder: mapBuilder,
                 controller: controller,
                 gameController: gameController,
-                localizationResetID: localizationResetID
+                gameMap: editingMap,
+                localizationResetID: localizationResetID,
+                requiredReferenceTagID: editingMap?.referenceTagID ?? 0,
+                roadCourse: course,
+                isRoadCaptureActive: creationStep == .drawRoad,
+                isRoadRecording: isRoadRecording,
+                onRoadCaptureInterrupted: {
+                    isRoadRecording = false
+                    roadHint = "Move the camera slowly and aim at the floor."
+                }
             )
-        } else {
-            Image("Keyvisual")
-                .resizable()
-                .scaledToFill()
+            if !showsCamera {
+                Image("Keyvisual")
+                    .resizable()
+                    .scaledToFill()
+            }
         }
     }
 
@@ -439,7 +468,8 @@ struct CreateMapView: View {
                 }
             }
 
-            if let nextStep = creationStep.nextStep, canContinue {
+            if creationStep != .drawRoad,
+               let nextStep = creationStep.nextStep, canContinue {
                 stepArrow(
                     systemName: "chevron.right.circle.fill",
                     targetStep: nextStep
@@ -450,15 +480,17 @@ struct CreateMapView: View {
                 )
             }
 
-            Button("Reset") {
-                resetCurrentStep()
+            if creationStep != .drawRoad {
+                Button("Reset") {
+                    resetCurrentStep()
+                }
+                .buttonStyle(.bordered)
+                .tint(.white)
+                .position(
+                    x: min(mapRightX - 34, screenWidth - 48),
+                    y: max(mapTopY - 34, 44)
+                )
             }
-            .buttonStyle(.bordered)
-            .tint(.white)
-            .position(
-                x: min(mapRightX - 34, screenWidth - 48),
-                y: max(mapTopY - 34, 44)
-            )
 
             if creationStep == .itemsObstacles {
 
@@ -530,8 +562,10 @@ struct CreateMapView: View {
         }
 
 
-        creationStep =
-            targetStep
+        if creationStep == .drawRoad {
+            isRoadRecording = false
+        }
+        creationStep = targetStep
     }
     
     // MARK: - Freeze AprilTag Map
@@ -593,6 +627,8 @@ struct CreateMapView: View {
 
         case .drawRoad:
 
+            isRoadRecording = false
+            roadHint = nil
             course.reset()
 
 
@@ -635,6 +671,9 @@ struct CreateMapView: View {
 
     private var footerView: some View {
         VStack(spacing: 14) {
+            if creationStep == .drawRoad {
+                roadControls
+            }
             if creationStep == .itemsObstacles {
                 objectPaletteView
             }
@@ -657,6 +696,12 @@ struct CreateMapView: View {
 
                         showNameDialog = true
                     }
+                } else if creationStep == .drawRoad {
+                    isRoadRecording = false
+                    if course.rawPoints.count >= 2 {
+                        course.finishDrawing()
+                    }
+                    changeStep(to: .itemsObstacles)
                 } else if let nextStep =
                     creationStep.nextStep {
 
@@ -669,6 +714,39 @@ struct CreateMapView: View {
             .buttonStyle(MapMenuButtonStyle(color: Color("BrandGreen")))
             .disabled(canContinue == false)
             .opacity(canContinue ? 1 : 0.45)
+        }
+    }
+
+    private var roadControls: some View {
+        VStack(spacing: 8) {
+            Text(roadHint ?? (isRoadRecording
+                ? "Recording: move slowly along the road."
+                : "Aim at the floor, then tap Start."))
+                .font(.caption)
+                .foregroundStyle(.white)
+            HStack {
+                Button(isRoadRecording ? "Pause" : (course.rawPoints.isEmpty ? "Start" : "Resume")) {
+                    if isRoadRecording {
+                        isRoadRecording = false
+                    } else {
+                        if course.rawPoints.isEmpty {
+                            course.beginDrawing()
+                        }
+                        roadHint = nil
+                        isRoadRecording = true
+                    }
+                }
+                Button("Undo") {
+                    isRoadRecording = false
+                    course.undoLastRawPoint()
+                }
+                .disabled(course.rawPoints.isEmpty)
+                Button("Reset") {
+                    resetCurrentStep()
+                }
+            }
+            .buttonStyle(.bordered)
+            .tint(.white)
         }
     }
 
@@ -909,7 +987,7 @@ private enum CreationStep {
             ? "Scan the first AprilTag carefully: the red reference tag is where the map must be placed when the game starts."
             : "The red reference tag anchors the map in the game. Continue scanning the remaining AprilTags."
         case .drawRoad:
-            "Draw the road in one stroke."
+            "Aim the crosshair at the floor and walk slowly along the road."
         case .itemsObstacles:
             "Hold an item, then place it on the mapped course."
         }
@@ -920,7 +998,7 @@ private enum CreationStep {
         case .createMap:
             "Next: Draw Road"
         case .drawRoad:
-            "Next: Add Items"
+            "Finish Road"
         case .itemsObstacles:
             "Save Course"
         }

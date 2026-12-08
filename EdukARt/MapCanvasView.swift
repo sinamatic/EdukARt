@@ -341,6 +341,13 @@ struct MapCanvasView: View {
         layout: MapCanvasLayout
     ) -> some View {
 
+        if let first = data.rawTrackPoints.first {
+            Circle()
+                .fill(Color("BrandGreen"))
+                .frame(width: 8, height: 8)
+                .position(layout.mapToScreen(first))
+        }
+
         if data.rawTrackPoints.count >= 2 {
 
             Path { path in
@@ -372,7 +379,7 @@ struct MapCanvasView: View {
                 }
             }
             .stroke(
-                Color.white.opacity(0.35),
+                Color("BrandGreen"),
                 style:
                     StrokeStyle(
                         lineWidth:

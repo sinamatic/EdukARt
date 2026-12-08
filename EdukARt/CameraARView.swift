@@ -555,6 +555,10 @@ struct CameraARView: UIViewRepresentable {
         (RobotPose) -> Void
     let onRobotPoseLost:
         () -> Void
+    let roadCourse: Course?
+    let isRoadCaptureActive: Bool
+    let isRoadRecording: Bool
+    let onRoadCaptureInterrupted: () -> Void
 
     init(
         eduardModelStore: EduardModelStore,
@@ -569,7 +573,11 @@ struct CameraARView: UIViewRepresentable {
         requiredReferenceTagID: Int = 0,
         onReferenceTagLocalized: @escaping () -> Void = {},
         onRobotPoseUpdated: @escaping (RobotPose) -> Void = { _ in },
-        onRobotPoseLost: @escaping () -> Void = {}
+        onRobotPoseLost: @escaping () -> Void = {},
+        roadCourse: Course? = nil,
+        isRoadCaptureActive: Bool = false,
+        isRoadRecording: Bool = false,
+        onRoadCaptureInterrupted: @escaping () -> Void = {}
     ) {
 
         self.eduardModelStore =
@@ -608,6 +616,10 @@ struct CameraARView: UIViewRepresentable {
 
         self.onRobotPoseLost =
             onRobotPoseLost
+        self.roadCourse = roadCourse
+        self.isRoadCaptureActive = isRoadCaptureActive
+        self.isRoadRecording = isRoadRecording
+        self.onRoadCaptureInterrupted = onRoadCaptureInterrupted
     }
 
     // MARK: - Coordinator
@@ -634,7 +646,9 @@ struct CameraARView: UIViewRepresentable {
                 onRobotPoseUpdated,
 
             onRobotPoseLost:
-                onRobotPoseLost
+                onRobotPoseLost,
+            roadCourse:
+                roadCourse
         )
     }
 
@@ -704,6 +718,7 @@ struct CameraARView: UIViewRepresentable {
 
         let configuration =
             ARWorldTrackingConfiguration()
+        configuration.planeDetection = [.horizontal]
 
 
         PerformanceLogger.shared.start(
@@ -843,6 +858,13 @@ struct CameraARView: UIViewRepresentable {
         _ uiView: ARView,
         context: Context
     ) {
+
+        context.coordinator.configureRoadCapture(
+            isActive: isRoadCaptureActive,
+            isRecording: isRoadRecording,
+            onInterrupted: onRoadCaptureInterrupted
+        )
+        context.coordinator.syncRoadPreview()
 
         if context.coordinator.lastLocalizationResetID
             != localizationResetID {
@@ -1031,6 +1053,13 @@ struct CameraARView: UIViewRepresentable {
         var occlusionRoot: Entity?
         private let trackRenderer =
             ARTrackRenderer()
+        private let roadCourse: Course?
+        private var isRoadCaptureActive = false
+        private var isRoadRecording = false
+        private var roadLastValidHit = Date.distantPast
+        private var onRoadCaptureInterrupted: () -> Void = {}
+        private var previewPointCount = 0
+        private var hasRenderedFinishedCourse = false
         var hasRenderedTrack =
             false
         var hasRenderedMapObjects =
@@ -1126,11 +1155,13 @@ struct CameraARView: UIViewRepresentable {
             requiredReferenceTagID: Int,
             onReferenceTagLocalized: @escaping () -> Void,
             onRobotPoseUpdated: @escaping (RobotPose) -> Void,
-            onRobotPoseLost: @escaping () -> Void
+            onRobotPoseLost: @escaping () -> Void,
+            roadCourse: Course?
         ) {
 
             self.mapBuilder =
                 mapBuilder
+            self.roadCourse = roadCourse
 
             self.controller =
                 controller
@@ -1223,6 +1254,122 @@ struct CameraARView: UIViewRepresentable {
 
 
 
+        // MARK: - AR road capture
+
+        func configureRoadCapture(isActive: Bool, isRecording: Bool,
+                                  onInterrupted: @escaping () -> Void) {
+            isRoadCaptureActive = isActive
+            if isRecording && !isRoadRecording {
+                roadLastValidHit = Date()
+            }
+            isRoadRecording = isRecording
+            onRoadCaptureInterrupted = onInterrupted
+        }
+
+        private func interruptRoadCapture() {
+            guard isRoadRecording else { return }
+            isRoadRecording = false
+            onRoadCaptureInterrupted()
+        }
+
+        private func captureRoadPoint(frame: ARFrame, session: ARSession) {
+            guard isRoadCaptureActive, isRoadRecording,
+                  let course = roadCourse else { return }
+            guard let mapAnchor, mapRoot != nil else {
+                if Date().timeIntervalSince(roadLastValidHit) > 0.7 {
+                    interruptRoadCapture()
+                }
+                return
+            }
+            guard case .normal = frame.camera.trackingState else {
+                interruptRoadCapture()
+                return
+            }
+
+            let center = CGPoint(x: 0.5, y: 0.5)
+            let planeQuery = frame.raycastQuery(from: center,
+                                                  allowing: .existingPlaneGeometry,
+                                                  alignment: .horizontal)
+            let estimatedQuery = frame.raycastQuery(from: center,
+                                                      allowing: .estimatedPlane,
+                                                      alignment: .horizontal)
+            guard let hit = session.raycast(planeQuery).first
+                    ?? session.raycast(estimatedQuery).first else {
+                if Date().timeIntervalSince(roadLastValidHit) > 0.7 {
+                    interruptRoadCapture()
+                }
+                return
+            }
+
+            let reference = mapAnchor.transformMatrix(relativeTo: nil)
+            let world = hit.worldTransform.columns.3
+            // Reject horizontal surfaces far above the reference floor.
+            guard abs(world.y - reference.columns.3.y) < 0.35 else {
+                if Date().timeIntervalSince(roadLastValidHit) > 0.7 {
+                    interruptRoadCapture()
+                }
+                return
+            }
+            let local = simd_inverse(reference) * world
+            let point = SIMD2<Float>(local.x, local.z)
+            guard point.x.isFinite, point.y.isFinite else {
+                interruptRoadCapture()
+                return
+            }
+            if Date().timeIntervalSince(roadLastValidHit) > 0.7 {
+                interruptRoadCapture()
+                return
+            }
+            roadLastValidHit = Date()
+
+            if let last = course.rawPoints.last {
+                let distance = simd_distance(last, point)
+                if distance > 0.3 {
+                    interruptRoadCapture()
+                    return
+                }
+                guard distance >= 0.05 else { return }
+                // A light position filter removes small raycast jitter while retaining turns.
+                let filtered = last * 0.2 + point * 0.8
+                course.addRawPoint(x: filtered.x, z: filtered.y)
+            } else {
+                course.addRawPoint(x: point.x, z: point.y)
+            }
+            syncRoadPreview()
+        }
+
+        func syncRoadPreview() {
+            guard let course = roadCourse, let mapRoot else { return }
+            let points = course.rawPoints
+            let wasEmpty = previewPointCount == 0
+            if points.count < previewPointCount {
+                trackRenderer.clearPreview(in: mapRoot)
+                previewPointCount = 0
+            }
+            if points.count >= 2, previewPointCount < points.count {
+                for index in max(previewPointCount, 1)..<points.count {
+                    trackRenderer.appendPreviewSegment(
+                        from: points[index - 1], to: points[index], parent: mapRoot
+                    )
+                }
+            }
+            previewPointCount = points.count
+
+            if !points.isEmpty {
+                if wasEmpty {
+                    mapRoot.findEntity(named: "ARTrack")?.removeFromParent()
+                }
+                hasRenderedFinishedCourse = false
+            } else if course.trackPoints.count >= 2 && !hasRenderedFinishedCourse {
+                trackRenderer.clearPreview(in: mapRoot)
+                trackRenderer.render(trackPoints: course.storedTrackPoints(), parent: mapRoot)
+                hasRenderedFinishedCourse = true
+            } else if course.trackPoints.isEmpty && hasRenderedFinishedCourse {
+                mapRoot.findEntity(named: "ARTrack")?.removeFromParent()
+                hasRenderedFinishedCourse = false
+            }
+        }
+
         // ==================================================
         // MARK: - ARSession Frames
         // ==================================================
@@ -1243,6 +1390,10 @@ struct CameraARView: UIViewRepresentable {
                 return
             }
 
+
+            DispatchQueue.main.async {
+                self.captureRoadPoint(frame: frame, session: session)
+            }
 
             // --------------------------------------------------
             // Prevent simultaneous AprilTag detections
@@ -1423,8 +1574,9 @@ struct CameraARView: UIViewRepresentable {
                     // Initial localization through reference tag
                     // --------------------------------------------------
 
-                    if detection.id
-                        == requiredReferenceTagID {
+                    if detection.id == requiredReferenceTagID
+                        || (roadCourse != nil && gameMap == nil
+                            && detection.id == aprilTagLocalization.referenceTagID) {
 
                         if let mapReferenceWorldTransform =
                             aprilTagLocalization

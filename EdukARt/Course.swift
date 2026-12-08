@@ -116,6 +116,11 @@ final class Course: ObservableObject {
     }
 
 
+    func undoLastRawPoint() {
+        guard !rawPoints.isEmpty else { return }
+        rawPoints.removeLast()
+    }
+
     // MARK: - Finish Drawing
 
     func finishDrawing() {

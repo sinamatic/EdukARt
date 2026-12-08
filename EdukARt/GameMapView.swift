@@ -25,6 +25,7 @@ struct GameMapView: View {
 
     var allowsCourseDrawing:
         Bool = false
+    var showsRawTrackPoints: Bool = false
 
     @Binding var mapObjects:
         [PlacedMapObject]
@@ -125,7 +126,7 @@ struct GameMapView: View {
                 referenceTagID,
 
             rawTrackPoints:
-                allowsCourseDrawing
+                (allowsCourseDrawing || showsRawTrackPoints)
                 ? course.rawPoints
                 : [],
 
