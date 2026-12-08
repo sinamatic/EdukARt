@@ -89,8 +89,9 @@ final class EduardSimulation {
 
     // MARK: - Settings
 
-    private let movementUpdateInterval:
-        Float = 0.01 // change speed of AR Model
+    // Reference interval for wheel animation, not robot movement speed.
+    private let wheelAnimationReferenceInterval:
+        Float = 0.01
 
     private let wheelRotationSpeed:
         Float = 0.12
@@ -280,7 +281,7 @@ final class EduardSimulation {
         pose.position.x += sideways * cosRotation - forward * sinRotation
         pose.position.z += -forward * cosRotation - sideways * sinRotation
         applyPose()
-        let wheelScale = elapsed / movementUpdateInterval
+        let wheelScale = elapsed / wheelAnimationReferenceInterval
         animateWheels(RobotDriveCommand(
             forward: activeDriveCommand.forward * Double(wheelScale),
             sideways: activeDriveCommand.sideways * Double(wheelScale),

@@ -233,8 +233,15 @@ final class RobotController:
     private let diagonalDirectionThreshold =
         0.35
 
-    private let velocityScale =
-        1.5
+    // Maximum commanded linear speed in meters per second.
+    private var maximumLinearSpeed: Double {
+        switch driveMode {
+        case .mechanum:
+            return 0.32
+        case .offroad:
+            return 1.5
+        }
+    }
 
     private let maxAngularSpeed =
         Double.pi
@@ -1929,7 +1936,7 @@ final class RobotController:
 
 
                 let diagonalComponent =
-                    velocityScale
+                    maximumLinearSpeed
                     * 0.10
                     / sqrt(2.0)
 
@@ -2176,7 +2183,7 @@ final class RobotController:
         eduardSimulation.startShitEffect(duration: duration)
 
         // Consumenta's four alternating diagonal commands, confined to AR.
-        let component = velocityScale * 0.10 / sqrt(2.0)
+        let component = maximumLinearSpeed * 0.10 / sqrt(2.0)
         let commands = [
             RobotDriveCommand(forward: component, sideways: component, rotation: 0),
             RobotDriveCommand(forward: component, sideways: -component, rotation: 0),
@@ -2573,7 +2580,7 @@ final class RobotController:
 
         let forward =
             -joystickInput.y
-            * velocityScale
+            * maximumLinearSpeed
             * gameplaySpeedMultiplier
 
 
@@ -2585,7 +2592,7 @@ final class RobotController:
 
             sideways =
                 -joystickInput.x
-                * velocityScale
+                * maximumLinearSpeed
                 * gameplaySpeedMultiplier
 
         } else {
