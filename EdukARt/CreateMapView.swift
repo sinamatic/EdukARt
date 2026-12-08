@@ -79,7 +79,6 @@ struct CreateMapView: View {
     @State private var showNameDialog = false
     @State private var hasConfiguredInitialState = false
 
-    private let mapSizeFactor: CGFloat = 2.0 / 3.0
     private let items:
         [MapObjectType] = [
             .itembox,
@@ -132,7 +131,7 @@ struct CreateMapView: View {
 
     var body: some View {
         GeometryReader { geometry in
-            let mapSize = min(geometry.size.width, geometry.size.height) * mapSizeFactor
+            let mapSize = geometry.size.width
             let mapCenterX = geometry.size.width / 2
             let mapCenterY = geometry.size.height / 2
             let mapLeftX = mapCenterX - mapSize / 2
@@ -145,10 +144,11 @@ struct CreateMapView: View {
                     .clipped()
 
                 VStack(spacing: 0) {
-                    Color.black.opacity(0.5).frame(height: 190)
-                    Color.black.opacity(0.2)
-                    Color.black.opacity(0.5).frame(height: 160)
+                    Color.black.opacity(0.5)
+                    Color.clear.frame(height: mapSize)
+                    Color.black.opacity(0.5)
                 }
+                .allowsHitTesting(false)
 
                 if creationStep == .createMap {
 
@@ -177,9 +177,7 @@ struct CreateMapView: View {
                             false,
 
                         backgroundColor:
-                            showsCamera
-                            ? Color.black.opacity(0.52)
-                            : Color.black
+                            .clear
                     )
                     .frame(
                         width:
@@ -224,7 +222,7 @@ struct CreateMapView: View {
                                 creationStep == .itemsObstacles,
 
                         backgroundColor:
-                            .black,
+                            .clear,
 
                         borderColor:
                             .white.opacity(0.7),
@@ -411,14 +409,9 @@ struct CreateMapView: View {
                 localizationResetID: localizationResetID
             )
         } else {
-            ZStack {
-                Image("Keyvisual")
-                    .resizable()
-                    .scaledToFill()
-
-                Color.black
-                    .opacity(0.9)
-            }
+            Image("Keyvisual")
+                .resizable()
+                .scaledToFill()
         }
     }
 
