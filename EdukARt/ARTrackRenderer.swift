@@ -546,7 +546,7 @@ final class ARTrackRenderer {
     private func smoothOffsetPath(_ path: [SIMD3<Float>]) -> [SIMD3<Float>] {
         guard path.count >= 3 else { return path }
         var result = path
-        for _ in 0..<2 {
+        for _ in 0..<4 {
             var next = [result[0]]
             for index in 0..<(result.count - 1) {
                 let a = result[index]
