@@ -6,104 +6,166 @@
 //
 
 import SwiftUI
+import UniformTypeIdentifiers
 
 struct StartGameView: View {
 
     @ObservedObject var eduardModelStore: EduardModelStore
     @ObservedObject var controller: RobotController
     @ObservedObject var gameMapStore: GameMapStore
+    @StateObject private var mapBuilder = AprilTagMapBuilder()
 
     @State private var selectedMapID: GameMap.ID?
+    @State private var editingMap: GameMap?
+    @State private var isShowingEditView = false
+    @State private var isImportingCourses = false
+    @State private var sharedCourseFile: SharedCourseFile?
+    @State private var transferError: String?
 
     private var selectedMap: GameMap? {
         gameMapStore.maps.first { $0.id == selectedMapID }
     }
 
     var body: some View {
-        MapMenuBackground {
-            VStack(spacing: 20) {
-                MapMenuPanel {
+        MapMenuBackground(topPadding: 80) {
+            VStack(spacing: 10) {
+                MapMenuPanel(fillsHeight: true) {
                     Text("Select Course")
                         .mapMenuTitleStyle()
 
-                    Text("Select a Course to start the game or go to Courses to create or edit them.")
+                    Text("Select a course to play, or create a new one. Swipe a course to share, edit, or delete it.")
                         .mapMenuSubtitleStyle()
 
                     SavedMapsListView(
                         gameMapStore: gameMapStore,
                         selectedMapID: selectedMapID,
-                        onSelect: { selectedMapID = $0.id }
+                        onSelect: { selectedMapID = selectedMapID == $0.id ? nil : $0.id },
+                        showsCourseActions: true,
+                        onShare: shareMap,
+                        onEdit: beginEditing,
+                        onDelete: deleteMap
                     )
                 }
 
-                Spacer(minLength: 12)
-
                 VStack(spacing: 12) {
+                    Button("Import Courses") {
+                        isImportingCourses = true
+                    }
+                    .buttonStyle(MapMenuButtonStyle(color: Color("BlackOverlay")))
+
                     NavigationLink {
-                        CoursesView(
+                        CreateMapView(
                             eduardModelStore: eduardModelStore,
                             controller: controller,
+                            mapBuilder: mapBuilder,
                             gameMapStore: gameMapStore
                         )
                     } label: {
-                        Text("Edit Courses")
+                        Text("Create Course")
                     }
                     .buttonStyle(MapMenuButtonStyle(color: Color("BlackOverlay")))
 
                     NavigationLink {
-                        ExampleARView(
-                            eduardModelStore: eduardModelStore,
-                            controller: controller
-                        )
-                    } label: {
-                        Text("Start without Map")
-                    }
-                    .buttonStyle(MapMenuButtonStyle(color: Color("BlackOverlay")))
-
-                    if let selectedMap {
-                        NavigationLink {
+                        if let selectedMap {
                             GameView(
-                                map:
-                                    selectedMap,
-
-                                eduardModelStore:
-                                    eduardModelStore,
-
-                                controller:
-                                    controller
+                                map: selectedMap,
+                                eduardModelStore: eduardModelStore,
+                                controller: controller
                             )
-                        } label: {
-                            Text("Start Game")
+                        } else {
+                            ExampleARView(
+                                eduardModelStore: eduardModelStore,
+                                controller: controller
+                            )
                         }
-                        .buttonStyle(MapMenuButtonStyle(color: Color("BrandGreen")))
-                        .accessibilityLabel("Start Game with \(selectedMap.name)")
+                    } label: {
+                        Text("Start Game")
                     }
+                    .buttonStyle(MapMenuButtonStyle(color: Color("BrandGreen")))
+                    .accessibilityLabel(selectedMap.map { "Start Game with \($0.name)" } ?? "Start Game without Map")
                 }
-                .padding(.bottom, 96)
+                .padding(.bottom, 48)
             }
+            .frame(maxHeight: .infinity, alignment: .top)
         }
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
             controller.resetForManualControl()
-            selectFirstMapIfNeeded()
         }
         .onChange(of: gameMapStore.maps.count) { _, _ in
-            selectFirstMapIfNeeded()
+            if selectedMap == nil { selectedMapID = nil }
+        }
+        .navigationDestination(isPresented: $isShowingEditView) {
+            if let editingMap {
+                CreateMapView(
+                    eduardModelStore: eduardModelStore,
+                    controller: controller,
+                    mapBuilder: mapBuilder,
+                    gameMapStore: gameMapStore,
+                    editingMap: editingMap
+                )
+            }
+        }
+        .fileImporter(isPresented: $isImportingCourses, allowedContentTypes: [.json]) { result in
+            do {
+                try gameMapStore.importCourses(from: result.get())
+            } catch {
+                if (error as? CocoaError)?.code != .userCancelled {
+                    transferError = error.localizedDescription
+                }
+            }
+        }
+        .sheet(item: $sharedCourseFile) { file in
+            CourseShareSheet(url: file.url)
+        }
+        .alert("Course transfer failed", isPresented: Binding(
+            get: { transferError != nil },
+            set: { if !$0 { transferError = nil } }
+        )) {
+            Button("OK", role: .cancel) { transferError = nil }
+        } message: {
+            Text(transferError ?? "")
         }
     }
 
-    private func selectFirstMapIfNeeded() {
-        guard gameMapStore.maps.contains(where: { $0.id == selectedMapID }) == false else {
-            return
+    private func shareMap(_ map: GameMap) {
+        do {
+            sharedCourseFile = SharedCourseFile(url: try gameMapStore.shareFile(for: map))
+        } catch {
+            transferError = error.localizedDescription
         }
-
-        selectedMapID = gameMapStore.maps.last?.id
     }
+
+    private func beginEditing(_ map: GameMap) {
+        editingMap = map
+        isShowingEditView = true
+    }
+
+    private func deleteMap(_ map: GameMap) {
+        gameMapStore.delete(map)
+        if selectedMapID == map.id { selectedMapID = nil }
+    }
+}
+
+private struct SharedCourseFile: Identifiable {
+    let id = UUID()
+    let url: URL
+}
+
+private struct CourseShareSheet: UIViewControllerRepresentable {
+    let url: URL
+
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: [url], applicationActivities: nil)
+    }
+
+    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }
 
 struct MapMenuBackground<Content: View>: View {
 
+    var topPadding: CGFloat = 192
     @ViewBuilder let content: Content
 
     var body: some View {
@@ -119,20 +181,21 @@ struct MapMenuBackground<Content: View>: View {
             }
 
             Color.black
-                .opacity(0.58)
+                .opacity(0.68)
                 .ignoresSafeArea()
 
             if DeviceLayout.isPad {
                 content
                     .frame(maxWidth: 680)
                     .padding(.horizontal, 40)
-                    .padding(.top, 120)
+                    .padding(.top, topPadding)
                     .padding(.bottom, 60)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             } else {
                 content
                     .padding(.horizontal, 30)
-                    .padding(.top, 192)
+                    .padding(.top, topPadding)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             }
         }
     }
@@ -161,6 +224,7 @@ struct SavedMapsListView: View {
     var selectedMapID: GameMap.ID?
     var onSelect: ((GameMap) -> Void)?
     var showsCourseActions = false
+    var onShare: ((GameMap) -> Void)?
     var onEdit: ((GameMap) -> Void)?
     var onDelete: ((GameMap) -> Void)?
 
@@ -178,6 +242,7 @@ struct SavedMapsListView: View {
                 List {
                     ForEach(gameMapStore.maps.reversed()) { map in
                         mapRow(for: map)
+                            .padding(.horizontal, 8)
                             .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 6, trailing: 0))
                             .listRowSeparator(.hidden)
                             .listRowBackground(Color.clear)
@@ -191,13 +256,18 @@ struct SavedMapsListView: View {
                                         onEdit?(map)
                                     }
                                     .tint(Color("BrandGreen"))
+
+                                    Button("Share") {
+                                        onShare?(map)
+                                    }
+                                    .tint(.blue)
                                 }
                             }
                     }
                 }
                 .listStyle(.plain)
                 .scrollContentBackground(.hidden)
-                .frame(maxHeight: 366)
+                .frame(height: min(CGFloat(gameMapStore.maps.count) * 128, 344))
             }
         }
     }
@@ -230,11 +300,11 @@ struct MapCardView: View {
     @State private var rideCount = 0
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 10) {
             StoredGameMapView(map: map)
-                .frame(width: 86, height: 86)
+                .frame(width: 77, height: 77)
 
-            VStack(alignment: .leading, spacing: 7) {
+            VStack(alignment: .leading, spacing: 6) {
                 Text(map.name)
                     .font(.headline)
                     .foregroundStyle(.white)
@@ -250,7 +320,7 @@ struct MapCardView: View {
 
             Spacer()
         }
-        .padding(12)
+        .padding(10)
         .background(
             isSelected
             ? Color("BrandGreen").opacity(0.42)

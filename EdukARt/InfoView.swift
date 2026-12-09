@@ -86,14 +86,14 @@ private struct InfoGameInstructions: View {
 
             InfoTextSection(
                 title: "Strecken erstellen",
-                primaryText: "Verteile die AprilTags im Raum mit weniger als 3 m Abstand zueinander. Öffne „Courses“ und „Create Course“ und scanne die Tags. Der zuerst gescannte Tag wird zum Referenzpunkt für die gesamte Strecke.",
+                primaryText: "Verteile die AprilTags im Raum mit weniger als 3 m Abstand zueinander. Öffne „Start Game“ und „Create Course“ und scanne die Tags. Der zuerst gescannte Tag wird zum Referenzpunkt für die gesamte Strecke.",
                 secondaryText: "Merke dir den zuerst gescannten Referenz-Tag für den Spielstart. Danach kannst du den Streckenverlauf zeichnen und Items sowie Hindernisse platzieren."
             )
 
             InfoTextSection(
                 title: "Spiel starten",
                 primaryText: "Wähle unter „Start Game“ eine Strecke aus. Scanne ihren Referenz-Tag erneut und halte ihn etwa drei Sekunden im Bild, um die AR-Strecke zu platzieren. Wähle im AR-Menü „Show AR“, wenn du mit dem virtuellen Roboter spielen möchtest.",
-                secondaryText: "Mit „Start without Map“ kannst du eine kurze Beispielstrecke auf einer erkannten Bodenfläche platzieren. Der rechte Joystick bewegt den AR-Roboter vorwärts und seitwärts, der linke dreht ihn. Für Item-Effekte brauchst du gedruckte AprilTags und eine erstellte Karte."
+                secondaryText: "Ohne ausgewählten Kurs startet „Start Game“ eine kurze Beispielstrecke auf einer erkannten Bodenfläche. Der rechte Joystick bewegt den AR-Roboter vorwärts und seitwärts, der linke dreht ihn. Für Item-Effekte brauchst du gedruckte AprilTags und eine erstellte Karte."
             )
         }
     }

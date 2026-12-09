@@ -74,6 +74,44 @@ final class GameMapStore:
         saveToDisk()
     }
 
+    func shareFile(for map: GameMap) throws -> URL {
+        let filename = map.name.replacingOccurrences(of: "/", with: "-")
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("\(filename)-\(map.id.uuidString).json")
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        try encoder.encode(map).write(to: url, options: .atomic)
+        return url
+    }
+
+    func importCourses(from url: URL) throws {
+        let hasAccess = url.startAccessingSecurityScopedResource()
+        defer { if hasAccess { url.stopAccessingSecurityScopedResource() } }
+
+        let data = try Data(contentsOf: url)
+        let decoder = JSONDecoder()
+        let importedMaps: [GameMap]
+        if let map = try? decoder.decode(GameMap.self, from: data) {
+            importedMaps = [map]
+        } else {
+            importedMaps = try decoder.decode([GameMap].self, from: data)
+        }
+
+        for map in importedMaps {
+            // An imported course is a new copy, so it cannot overwrite a local course.
+            maps.append(GameMap(
+                name: map.name,
+                createdAt: map.createdAt,
+                referenceTagID: map.referenceTagID,
+                aprilTags: map.aprilTags,
+                trackPoints: map.trackPoints,
+                rawTrackPoints: map.rawTrackPoints,
+                mapObjects: map.mapObjects
+            ))
+        }
+        saveToDisk()
+    }
+
 
     static func rideCount(for map: GameMap) -> Int {
         UserDefaults.standard.integer(forKey: "rides-\(map.id.uuidString)")

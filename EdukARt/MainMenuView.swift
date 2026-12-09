@@ -29,17 +29,6 @@ struct MainMenuView: View {
                 .buttonStyle(MenuButtonStyle(color: Color("BrandGreen")))
 
                 NavigationLink {
-                    CoursesView(
-                        eduardModelStore: eduardModelStore,
-                        controller: controller,
-                        gameMapStore: gameMapStore
-                    )
-                } label: {
-                    Text("Courses")
-                }
-                .buttonStyle(MenuButtonStyle(color: Color("BlackOverlay")))
-
-                NavigationLink {
                     RobotRemoteView(controller: controller)
                 } label: {
                     Text("Robot Remote")
