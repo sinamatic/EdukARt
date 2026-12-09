@@ -27,6 +27,7 @@ struct GameMapView: View {
         Bool = false
     var showsRawTrackPoints: Bool = false
     var selectedRawPointIndex: Int?
+    var isMovingRawPoint: Bool = false
     var selectedMapObjectID: UUID?
     var onSelectRawPoint: ((Int) -> Void)?
     var onSelectMapObject: ((UUID) -> Void)?
@@ -82,6 +83,7 @@ struct GameMapView: View {
             allowsObjectPlacement:
                 allowsObjectPlacement,
             selectedRawPointIndex: selectedRawPointIndex,
+            isMovingRawPoint: isMovingRawPoint,
             selectedMapObjectID: selectedMapObjectID,
             onSelectRawPoint: onSelectRawPoint,
             onSelectMapObject: onSelectMapObject,
@@ -96,10 +98,16 @@ struct GameMapView: View {
                 borderLineWidth,
 
             onAddRawPoint:
-                addRawPoint,
+                { point in
+                    guard allowsCourseDrawing else { return }
+                    course.addDrawingPoint(point)
+                },
 
             onFinishDrawing:
-                finishDrawing,
+                {
+                    guard allowsCourseDrawing else { return }
+                    course.finishDrawing()
+                },
 
             onAddObject:
                 addObject
@@ -139,7 +147,7 @@ struct GameMapView: View {
                 : [],
 
             trackPoints:
-                course.trackPoints,
+                showsRawTrackPoints ? course.rawPoints : course.trackPoints,
 
             mapObjects:
                 mapObjects,
@@ -156,127 +164,21 @@ struct GameMapView: View {
     }
 
 
-    // MARK: - Drawing
-
-    private func addRawPoint(
-        _ point: SIMD2<Float>
-    ) {
-
-        guard allowsCourseDrawing
-        else {
-            return
-        }
-
-
-        if course.rawPoints.isEmpty {
-
-            course.beginDrawing()
-        }
-
-
-        course.addRawPoint(
-            x:
-                point.x,
-            z:
-                point.y
-        )
-    }
-
-
-    private func finishDrawing() {
-
-        guard allowsCourseDrawing
-        else {
-            return
-        }
-
-
-        course.finishDrawing()
-    }
-
-
     // MARK: - Objects
 
-    func addObject(
-        type: MapObjectType,
-        point: SIMD2<Float>
-    ) {
-
-        guard allowsObjectPlacement
-        else {
-            return
-        }
-
+    func addObject(type: MapObjectType, point: SIMD2<Float>) {
+        guard allowsObjectPlacement else { return }
 
         if type == .tree {
-
-            let treePlacement =
-                treePlacement(
-                    for:
-                        point
-                )
-
-            let trigger =
-                PlacedMapObject(
-                    type:
-                        .treeTrigger,
-                    x:
-                        treePlacement.trigger.x,
-                    z:
-                        treePlacement.trigger.y,
-                    rotation:
-                        treePlacement.rotation
-                )
-
-            let tree =
-                PlacedMapObject(
-                    type:
-                        .tree,
-                    x:
-                        treePlacement.tree.x,
-                    z:
-                        treePlacement.tree.y,
-                    rotation:
-                        treePlacement.rotation
-                )
-
-            mapObjects.append(
-                trigger
+            let placement = treePlacement(for: point)
+            MapObjectPlacement.addTree(
+                at: placement.tree, trigger: placement.trigger,
+                rotation: placement.rotation, to: &mapObjects
             )
-
-            mapObjects.append(
-                tree
-            )
-
-            print(
-                "# MAP OBJECT ADDED | Tree Trigger x \(trigger.x) | z \(trigger.z) | Tree x \(tree.x) | z \(tree.z) | rotation \(tree.rotation)"
-            )
-
-            return
+        } else {
+            MapObjectPlacement.add(type, at: point, to: &mapObjects)
         }
-
-
-        let object =
-            PlacedMapObject(
-                type:
-                    type,
-                x:
-                    point.x,
-                z:
-                    point.y
-            )
-
-
-        mapObjects.append(
-            object
-        )
-
-
-        print(
-            "# MAP OBJECT ADDED | \(type.name) | x \(point.x) | z \(point.y)"
-        )
     }
-
 
     private func treePlacement(
         for point:

@@ -58,6 +58,8 @@ final class Course: ObservableObject {
     var trackPoints:
         [SIMD2<Float>] = []
 
+    private var recentlyAddedPointIndices: [Int] = []
+
 
     // ======================================================
     // MARK: - Drawing
@@ -67,6 +69,12 @@ final class Course: ObservableObject {
 
         rawPoints.removeAll()
         trackPoints.removeAll()
+        recentlyAddedPointIndices.removeAll()
+    }
+
+    func addDrawingPoint(_ point: SIMD2<Float>) {
+        if rawPoints.isEmpty { beginDrawing() }
+        addRawPoint(x: point.x, z: point.y)
     }
 
 
@@ -90,6 +98,7 @@ final class Course: ObservableObject {
             rawPoints.append(
                 newPoint
             )
+            recentlyAddedPointIndices.append(0)
 
             return
         }
@@ -113,23 +122,64 @@ final class Course: ObservableObject {
         rawPoints.append(
             newPoint
         )
+        recentlyAddedPointIndices.append(rawPoints.count - 1)
+    }
+
+    func addOrInsertRawPoint(_ point: SIMD2<Float>) -> Bool {
+        guard !rawPoints.contains(where: { simd_distance($0, point) < 0.05 }) else { return false }
+
+        // Only a point near the interior of a segment changes the existing order.
+        var insertionIndex: Int?
+        var nearestDistance: Float = 0.40
+        if rawPoints.count >= 2 {
+            for index in 0..<(rawPoints.count - 1) {
+                let start = rawPoints[index]
+                let segment = rawPoints[index + 1] - start
+                let lengthSquared = simd_length_squared(segment)
+                guard lengthSquared > 0.0001 else { continue }
+                let fraction = simd_dot(point - start, segment) / lengthSquared
+                guard fraction > 0.05 && fraction < 0.95 else { continue }
+                let distance = simd_distance(point, start + segment * fraction)
+                if distance < nearestDistance {
+                    nearestDistance = distance
+                    insertionIndex = index + 1
+                }
+            }
+        }
+
+        if let insertionIndex {
+            recentlyAddedPointIndices = recentlyAddedPointIndices.map {
+                $0 >= insertionIndex ? $0 + 1 : $0
+            }
+            rawPoints.insert(point, at: insertionIndex)
+            recentlyAddedPointIndices.append(insertionIndex)
+        } else {
+            addRawPoint(x: point.x, z: point.y)
+        }
+        return true
     }
 
 
     func undoLastRawPoint() {
         guard !rawPoints.isEmpty else { return }
-        rawPoints.removeLast()
+        let index = recentlyAddedPointIndices.popLast() ?? rawPoints.count - 1
+        rawPoints.remove(at: index)
+        recentlyAddedPointIndices = recentlyAddedPointIndices.map {
+            $0 > index ? $0 - 1 : $0
+        }
         if !trackPoints.isEmpty { finishDrawing() }
     }
 
     func moveRawPoint(at index: Int, to point: SIMD2<Float>) {
         guard rawPoints.indices.contains(index) else { return }
+        recentlyAddedPointIndices.removeAll()
         rawPoints[index] = point
         finishDrawing()
     }
 
     func removeRawPoint(at index: Int) {
         guard rawPoints.indices.contains(index) else { return }
+        recentlyAddedPointIndices.removeAll()
         rawPoints.remove(at: index)
         finishDrawing()
     }
@@ -593,6 +643,7 @@ final class Course: ObservableObject {
         storedTrackPoints: [StoredTrackPoint],
         rawTrackPoints: [StoredTrackPoint]
     ) {
+        recentlyAddedPointIndices.removeAll()
         rawPoints = rawTrackPoints.map { SIMD2<Float>($0.x, $0.z) }
 
         trackPoints =
@@ -612,6 +663,7 @@ final class Course: ObservableObject {
 
     func reset() {
 
+        recentlyAddedPointIndices.removeAll()
         rawPoints.removeAll()
         trackPoints.removeAll()
     }

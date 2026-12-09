@@ -167,6 +167,50 @@ struct GameMinimapPanel: View {
 }
 
 
+struct MapLocalizationScreen: View {
+    let map: GameMap
+    var robotPose: RobotPose? = nil
+    var simulationPose: RobotPose? = nil
+    var runtimeMapObjects: [PlacedMapObject]? = nil
+    var shitDots: [ShitDot] = []
+
+    var body: some View {
+        GeometryReader { geometry in
+            let mapSize = min(geometry.size.width, geometry.size.height)
+
+            ZStack {
+                VStack(spacing: 0) {
+                    Color.black.opacity(0.5)
+                    Color.clear.frame(height: mapSize)
+                    Color.black.opacity(0.5)
+                }
+
+                StoredGameMapView(
+                    map: map,
+                    robotPose: robotPose,
+                    simulationPose: simulationPose,
+                    runtimeMapObjects: runtimeMapObjects,
+                    shitDots: shitDots,
+                    backgroundColor: .clear
+                )
+                .frame(width: mapSize, height: mapSize)
+                .position(x: geometry.size.width / 2, y: geometry.size.height / 2)
+
+                VStack(spacing: 12) {
+                    Text("Localize Map")
+                        .mapMenuTitleStyle()
+                    Text("Scan and hold AprilTag #\(map.referenceTagID) for 3 seconds. The red tag anchors your map.")
+                        .mapMenuSubtitleStyle()
+                        .frame(maxWidth: 340)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .padding(.top, 70)
+            }
+        }
+        .ignoresSafeArea()
+    }
+}
+
 struct GameJoystickControls: View {
     @ObservedObject var joystickMonitor: JoystickMonitor
     @ObservedObject var turnJoystickMonitor: JoystickMonitor

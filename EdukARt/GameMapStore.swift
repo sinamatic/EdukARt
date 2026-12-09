@@ -75,6 +75,15 @@ final class GameMapStore:
     }
 
 
+    static func rideCount(for map: GameMap) -> Int {
+        UserDefaults.standard.integer(forKey: "rides-\(map.id.uuidString)")
+    }
+
+    static func recordRide(for map: GameMap) {
+        let key = "rides-\(map.id.uuidString)"
+        UserDefaults.standard.set(UserDefaults.standard.integer(forKey: key) + 1, forKey: key)
+    }
+
     // MARK: - Delete Map
 
     func delete(
@@ -84,7 +93,7 @@ final class GameMapStore:
         maps.removeAll {
             $0.id == map.id
         }
-
+        UserDefaults.standard.removeObject(forKey: "rides-\(map.id.uuidString)")
 
         saveToDisk()
     }

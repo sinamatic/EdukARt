@@ -126,10 +126,16 @@ struct AprilTagMapView: View {
                         "No AprilTags mapped yet",
 
                     onAddRawPoint:
-                        addRawPoint,
+                        { point in
+                            guard allowsCourseDrawing else { return }
+                            course.addDrawingPoint(point)
+                        },
 
                     onFinishDrawing:
-                        finishDrawing
+                        {
+                            guard allowsCourseDrawing else { return }
+                            course.finishDrawing()
+                        }
                 )
                 .frame(
                     width:
@@ -193,41 +199,4 @@ struct AprilTagMapView: View {
     }
 
 
-    // MARK: - Drawing
-
-    private func addRawPoint(
-        _ point: SIMD2<Float>
-    ) {
-
-        guard allowsCourseDrawing
-        else {
-            return
-        }
-
-
-        if course.rawPoints.isEmpty {
-
-            course.beginDrawing()
-        }
-
-
-        course.addRawPoint(
-            x:
-                point.x,
-            z:
-                point.y
-        )
-    }
-
-
-    private func finishDrawing() {
-
-        guard allowsCourseDrawing
-        else {
-            return
-        }
-
-
-        course.finishDrawing()
-    }
 }

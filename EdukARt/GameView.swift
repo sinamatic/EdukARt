@@ -282,28 +282,13 @@ struct GameView: View {
                     coinCount: "🪙 \(gameController.collectedCoins)/\(gameController.totalCoins)"
                 )
             } else {
-                GeometryReader { geometry in
-                    let mapSize = min(geometry.size.width, geometry.size.height)
-                    ZStack {
-                        VStack(spacing: 0) {
-                            Color.black.opacity(0.5)
-                            Color.clear.frame(height: mapSize)
-                            Color.black.opacity(0.5)
-                        }
-
-                        StoredGameMapView(
-                            map: map,
-                            robotPose: controller.realRobotPose,
-                            simulationPose: controller.isSimulationVisible ? simulationRobotPose : nil,
-                            runtimeMapObjects: gameController.activeMapObjects,
-                            shitDots: gameController.shitDots,
-                            backgroundColor: .clear
-                        )
-                        .frame(width: mapSize, height: mapSize)
-                        .position(x: geometry.size.width / 2, y: geometry.size.height / 2)
-                    }
-                }
-                .ignoresSafeArea()
+                MapLocalizationScreen(
+                    map: map,
+                    robotPose: controller.realRobotPose,
+                    simulationPose: controller.isSimulationVisible ? simulationRobotPose : nil,
+                    runtimeMapObjects: gameController.activeMapObjects,
+                    shitDots: gameController.shitDots
+                )
             }
         }
         .task {
@@ -333,6 +318,7 @@ struct GameView: View {
     private var preRaceGuidance: some View {
 
         if isNoDebugMode,
+           isMapLocalized,
            hasStartedGameplay == false,
            countdownText == nil {
 
@@ -341,19 +327,7 @@ struct GameView: View {
                     12
             ) {
 
-                if isMapLocalized == false {
-
-                    Text("Localize Map")
-                        .mapMenuTitleStyle()
-
-
-                    Text("Scan and hold AprilTag #\(map.referenceTagID) for 3 seconds. The red tag anchors your map.")
-                        .mapMenuSubtitleStyle()
-                        .frame(maxWidth: 340)
-
-                } else {
-
-                    Text(
+                Text(
                         "Connect to robot"
                     )
                     .font(
@@ -427,30 +401,9 @@ struct GameView: View {
                             4
                         )
                     }
-                }
             }
-            .frame(
-                maxWidth:
-                    .infinity,
-
-                maxHeight:
-                    .infinity,
-
-                alignment:
-                    isMapLocalized
-                    ? .center
-                    : .top
-            )
-            .padding(
-                .top,
-                isMapLocalized
-                ? 0
-                : 70
-            )
-            .allowsHitTesting(
-                isMapLocalized
-                && isRobotReadyForRace
-            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
+            .allowsHitTesting(isRobotReadyForRace)
         }
     }
 
@@ -2223,12 +2176,7 @@ struct LeaderboardTableView: View {
                 title:
                     "Resulting Time",
                 value:
-                    formattedTime(
-                        rankingTime(
-                            for:
-                                result
-                        )
-                    )
+                    formattedTime(result.rankingTime)
             ),
             ItemStat(
                 emoji:
@@ -2379,16 +2327,6 @@ struct LeaderboardTableView: View {
         return "\(speedPercent)%"
     }
 
-
-    private func rankingTime(
-        for result:
-            GameResult
-    ) -> TimeInterval {
-
-        result.resultingTime
-        ??
-        result.elapsedTime
-    }
 
 
     private func coinText(

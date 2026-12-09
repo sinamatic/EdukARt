@@ -28,10 +28,7 @@ final class AREggRenderer {
     /// Adjust this value until Egg.usdz has
     /// the correct physical size.
     private let eggHeight:
-        Float = MapObjectType
-            .eggs
-            .triggerRadius
-            ?? 0.10 // ToDo: size
+        Float = 0.10
 
 
     private let eggCarryHeight:

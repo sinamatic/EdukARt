@@ -4,16 +4,12 @@
 //
 //  Renders the stored 2D race track in RealityKit.
 //
-//  The renderer first creates one clean and uniformly
-//  sampled center path from the stored track points.
+//  Course provides the finished center path. The renderer
+//  only adds samples needed for the road geometry.
 //
 //  Rendering pipeline:
 //
 //  Stored track points
-//      ↓
-//  Remove points that are too close
-//      ↓
-//  Smooth path using Chaikin corner cutting
 //      ↓
 //  Resample at a constant physical distance
 //      ↓
@@ -101,19 +97,6 @@ final class ARTrackRenderer {
     // MARK: - Path Processing
     // ======================================================
 
-    /// Ignore stored points closer than this distance.
-    ///
-    /// This removes tiny finger-input irregularities.
-    private let minimumInputPointDistance:
-        Float = 0.015
-
-    /// Number of smoothing passes.
-    ///
-    /// 2–3 usually gives a visibly smoother road
-    /// without changing the original course too much.
-    private let smoothingIterations:
-        Int = 2
-
     /// Physical distance between final center-path samples.
     ///
     /// The complete renderer uses this normalized path.
@@ -146,13 +129,14 @@ final class ARTrackRenderer {
     private var previewRoot: Entity?
     private var placementMarker: ModelEntity?
 
-    func appendPreviewPoint(_ point: SIMD2<Float>, parent: Entity) {
-        let marker = makePointMarker()
+    func appendPreviewPoint(_ point: SIMD2<Float>, selected: Bool = false,
+                            dimmed: Bool = false, parent: Entity) {
+        let marker = makePointMarker(selected: selected, dimmed: dimmed)
         marker.position = SIMD3<Float>(point.x, floorOffset + 0.004, point.y)
         previewRoot(in: parent).addChild(marker)
     }
 
-    func updatePlacementPoint(_ point: SIMD2<Float>?, parent: Entity) {
+    func updatePlacementPoint(_ point: SIMD2<Float>?, selected: Bool = false, parent: Entity) {
         guard let point else {
             placementMarker?.isEnabled = false
             return
@@ -163,14 +147,23 @@ final class ARTrackRenderer {
             parent.addChild(marker)
             placementMarker = marker
         }
+        placementMarker?.model?.materials = [UnlitMaterial(
+            color: selected ? .magenta : UIColor(named: "BrandGreen") ?? .systemGreen
+        )]
         placementMarker?.position = SIMD3<Float>(point.x, floorOffset + 0.004, point.y)
         placementMarker?.isEnabled = true
     }
 
-    private func makePointMarker() -> ModelEntity {
-        ModelEntity(
+    private func makePointMarker(selected: Bool = false, dimmed: Bool = false) -> ModelEntity {
+        var material = UnlitMaterial(
+            color: selected ? .magenta : UIColor(named: "BrandGreen") ?? .systemGreen
+        )
+        if dimmed {
+            material.blending = .transparent(opacity: .init(floatLiteral: 0.5))
+        }
+        return ModelEntity(
             mesh: .compatibleCylinder(height: 0.006, radius: 0.035),
-            materials: [UnlitMaterial(color: UIColor(named: "BrandGreen") ?? .systemGreen)]
+            materials: [material]
         )
     }
 
@@ -346,283 +339,21 @@ final class ARTrackRenderer {
     // MARK: - Prepare Path
     // ======================================================
 
-    /// Creates the single center path that is used
-    /// by every rendered road component.
+    /// Adds mesh vertices on each segment and keeps every stored corner.
     private func preparePath(
         _ input: [SIMD3<Float>]
     ) -> [SIMD3<Float>] {
-
-        // 1. Remove extremely close points.
-        var path =
-            removeClosePoints(
-                input,
-                minimumDistance:
-                    minimumInputPointDistance
-            )
-
-
-        guard path.count >= 2 else {
-            return path
+        guard let first = input.first else { return [] }
+        var path = [first]
+        for index in 1..<input.count {
+            let start = input[index - 1]
+            let end = input[index]
+            let steps = max(1, Int(ceil(horizontalDistance(start, end) / pathSampleDistance)))
+            for step in 1...steps {
+                path.append(start + (end - start) * (Float(step) / Float(steps)))
+            }
         }
-
-
-        // 2. Smooth the original polyline.
-        for _ in 0..<smoothingIterations {
-
-            path =
-                chaikinSmooth(
-                    path
-                )
-        }
-
-
-        // 3. Sample the final line at constant
-        // physical distances.
-        path =
-            resamplePath(
-                path,
-                spacing:
-                    pathSampleDistance
-            )
-
-
         return path
-    }
-
-
-    // ======================================================
-    // MARK: - Remove Close Points
-    // ======================================================
-
-    private func removeClosePoints(
-        _ points: [SIMD3<Float>],
-        minimumDistance: Float
-    ) -> [SIMD3<Float>] {
-
-        guard let first =
-            points.first
-        else {
-            return []
-        }
-
-
-        var result:
-            [SIMD3<Float>] = [
-                first
-            ]
-
-
-        for point in points.dropFirst() {
-
-            guard let previous =
-                result.last
-            else {
-                continue
-            }
-
-
-            if horizontalDistance(
-                previous,
-                point
-            ) >= minimumDistance {
-
-                result.append(
-                    point
-                )
-            }
-        }
-
-
-        // Always keep original end point.
-        if let last =
-            points.last,
-           let currentLast =
-            result.last,
-           horizontalDistance(
-                currentLast,
-                last
-           ) > 0.001 {
-
-            result.append(
-                last
-            )
-        }
-
-
-        return result
-    }
-
-
-    // ======================================================
-    // MARK: - Chaikin Smoothing
-    // ======================================================
-
-    /// Smooths a polyline without spline overshoot.
-    ///
-    /// Every corner is replaced by two points:
-    ///
-    /// P0 ---- Q ---- R ---- P1
-    ///
-    /// Q = 75% P0 + 25% P1
-    /// R = 25% P0 + 75% P1
-    ///
-    /// Start and end remain unchanged.
-    private func chaikinSmooth(
-        _ points: [SIMD3<Float>]
-    ) -> [SIMD3<Float>] {
-
-        guard points.count >= 3 else {
-            return points
-        }
-
-
-        var result:
-            [SIMD3<Float>] = []
-
-
-        // Keep start point.
-        result.append(
-            points[0]
-        )
-
-
-        for index in
-            0..<(points.count - 1) {
-
-            let p0 =
-                points[index]
-
-            let p1 =
-                points[index + 1]
-
-
-            let q =
-                p0 * 0.75
-                + p1 * 0.25
-
-            let r =
-                p0 * 0.25
-                + p1 * 0.75
-
-
-            // Avoid duplicating points very close
-            // to the preserved start/end.
-            if index > 0 {
-
-                result.append(
-                    q
-                )
-            }
-
-
-            if index <
-                points.count - 2 {
-
-                result.append(
-                    r
-                )
-            }
-        }
-
-
-        // Keep end point.
-        result.append(
-            points[
-                points.count - 1
-            ]
-        )
-
-
-        return result
-    }
-
-
-    // ======================================================
-    // MARK: - Resample Path
-    // ======================================================
-
-    /// Samples the path at approximately equal
-    /// physical distances.
-    private func resamplePath(
-        _ path: [SIMD3<Float>],
-        spacing: Float
-    ) -> [SIMD3<Float>] {
-
-        guard path.count >= 2,
-              spacing > 0
-        else {
-            return path
-        }
-
-
-        let distances =
-            calculateCumulativeDistances(
-                for: path
-            )
-
-
-        guard let totalLength =
-            distances.last,
-              totalLength > 0
-        else {
-            return path
-        }
-
-
-        var result:
-            [SIMD3<Float>] = []
-
-
-        var distance:
-            Float = 0
-
-
-        while distance < totalLength {
-
-            result.append(
-                point(
-                    atDistance:
-                        distance,
-                    path:
-                        path,
-                    cumulativeDistances:
-                        distances
-                )
-            )
-
-
-            distance +=
-                spacing
-        }
-
-
-        // Always preserve the final point.
-        if let last =
-            path.last {
-
-            if let currentLast =
-                result.last {
-
-                if horizontalDistance(
-                    currentLast,
-                    last
-                ) > 0.001 {
-
-                    result.append(
-                        last
-                    )
-                }
-
-            } else {
-
-                result.append(
-                    last
-                )
-            }
-        }
-
-
-        return result
     }
 
 

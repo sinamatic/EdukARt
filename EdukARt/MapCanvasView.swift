@@ -74,6 +74,7 @@ struct MapCanvasView: View {
     var allowsObjectPlacement:
         Bool = false
     var selectedRawPointIndex: Int?
+    var isMovingRawPoint: Bool = false
     var selectedMapObjectID: UUID?
     var onSelectRawPoint: ((Int) -> Void)?
     var onSelectMapObject: ((UUID) -> Void)?
@@ -106,16 +107,10 @@ struct MapCanvasView: View {
         CGFloat = 360
 
     private let mapPadding:
-        CGFloat = 28
-
-    private let minimumMapPadding:
-        CGFloat = 8
-
-    private let mapPaddingScale:
-        CGFloat = 0.16
+        CGFloat = 3
 
     private let mapWorldPadding:
-        Float = 0.25
+        Float = 0
 
     private let minimumExtent:
         Float = 1.0
@@ -183,10 +178,7 @@ struct MapCanvasView: View {
                         geometry.size,
                     mapPadding:
                         mapPadding,
-                    minimumMapPadding:
-                        minimumMapPadding,
-                    mapPaddingScale:
-                        mapPaddingScale,
+                    symbolSize: max(tagSize, objectFrameSize, robotSize, startEndPointSize),
                     mapWorldPadding:
                         mapWorldPadding,
                     minimumExtent:
@@ -347,17 +339,14 @@ struct MapCanvasView: View {
 
         ForEach(Array(data.rawTrackPoints.enumerated()), id: \.offset) { index, point in
             Circle()
-                .fill(Color("BrandGreen"))
+                .fill(selectedRawPointIndex == index ? Color(uiColor: .magenta) : Color("BrandGreen"))
                 .frame(width: 8, height: 8)
                 .padding(8)
-                .overlay {
-                    Circle().stroke(
-                        selectedRawPointIndex == index ? Color("BrandGreen") : .clear,
-                        lineWidth: 3
-                    )
-                }
+                .opacity(selectedRawPointIndex == index && isMovingRawPoint ? 0.5 : 1)
                 .position(layout.mapToScreen(point))
-                .onTapGesture { onSelectRawPoint?(index) }
+                .onLongPressGesture(minimumDuration: 0.4) {
+                    onSelectRawPoint?(index)
+                }
                 .allowsHitTesting(onSelectRawPoint != nil)
         }
 
@@ -975,8 +964,7 @@ struct MapCanvasLayout {
         data: MapDisplayData,
         size: CGSize,
         mapPadding: CGFloat,
-        minimumMapPadding: CGFloat,
-        mapPaddingScale: CGFloat,
+        symbolSize: CGFloat,
         mapWorldPadding: Float,
         minimumExtent: Float,
         singleTagForwardExtent: Float,
@@ -1008,18 +996,8 @@ struct MapCanvasLayout {
             )
 
 
-        let effectivePadding =
-            min(
-                mapPadding,
-                max(
-                    minimumMapPadding,
-                    min(
-                        size.width,
-                        size.height
-                    )
-                    * mapPaddingScale
-                )
-            )
+        let symbolScale = max(0.20, min(size.width, size.height) / designCanvasSize)
+        let effectivePadding = mapPadding + symbolSize * symbolScale / 2
 
 
         let usableWidth =
@@ -1092,15 +1070,7 @@ struct MapCanvasLayout {
             )
             / 2
 
-        visualScale =
-            max(
-                0.20,
-                min(
-                    size.width,
-                    size.height
-                )
-                / designCanvasSize
-            )
+        visualScale = symbolScale
     }
 
 

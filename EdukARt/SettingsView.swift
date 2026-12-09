@@ -273,10 +273,7 @@ struct ScoresView: View {
 
                                 LeaderboardResultsView(
                                     results:
-                                        leaderboardResults(
-                                            for:
-                                                map
-                                        )
+                                        LeaderboardStore.load(for: map.id)
                                 )
                             }
                         }
@@ -290,34 +287,6 @@ struct ScoresView: View {
     }
 
 
-    private func leaderboardResults(
-        for map:
-            GameMap
-    ) -> [GameResult] {
-
-        let key =
-            "leaderboard-\(map.id.uuidString)"
-
-        guard let data =
-            UserDefaults.standard.data(
-                forKey:
-                    key
-            ),
-              let results =
-                try? JSONDecoder()
-                    .decode(
-                        [GameResult].self,
-                        from:
-                            data
-                    )
-        else {
-            return []
-        }
-
-        return results.sorted {
-            $0.elapsedTime < $1.elapsedTime
-        }
-    }
 }
 
 

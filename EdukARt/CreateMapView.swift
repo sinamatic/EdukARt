@@ -43,6 +43,7 @@ struct CreateMapView: View {
     }
 
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.openURL) private var openURL
 
     @StateObject private var joystickMonitor = JoystickMonitor()
     @StateObject private var turnJoystickMonitor = JoystickMonitor()
@@ -81,6 +82,7 @@ struct CreateMapView: View {
 
     @State private var localizationResetID:
         Int = 0
+    @State private var isMapLocalized = false
 
     @State private var creationStep = CreationStep.createMap
     @State private var mapName = ""
@@ -158,162 +160,170 @@ struct CreateMapView: View {
                     Color.black.opacity(0.5)
                 }
                 .allowsHitTesting(false)
-                .opacity(creationStep == .createMap ? 1 : 0)
+                .opacity(creationStep == .createMap && editingMap == nil ? 1 : 0)
 
-                if creationStep == .createMap {
+                if editingMap == nil || isMapLocalized {
+                    if creationStep == .createMap {
 
-                    // ----------------------------------------------
-                    // STEP 1
-                    // Live AprilTag measurement preview
-                    // ----------------------------------------------
+                        // ----------------------------------------------
+                        // STEP 1
+                        // Live AprilTag measurement preview
+                        // ----------------------------------------------
 
-                    AprilTagMapView(
-                        mapBuilder:
-                            mapBuilder,
+                        AprilTagMapView(
+                            mapBuilder:
+                                mapBuilder,
 
-                        course:
-                            course,
+                            course:
+                                course,
 
-                        mapWidthFactor:
-                            1.0,
+                            mapWidthFactor:
+                                1.0,
 
-                        mapAlignment:
-                            .center,
+                            mapAlignment:
+                                .center,
 
-                        showsClearCourseButton:
-                            false,
-
-                        allowsCourseDrawing:
-                            false,
-
-                        backgroundColor:
-                            .clear
-                    )
-                    .frame(
-                        width:
-                            mapSize,
-
-                        height:
-                            mapSize
-                    )
-                    .position(
-                        x:
-                            mapCenterX,
-
-                        y:
-                            mapCenterY
-                    )
-
-                } else if let referenceTagID =
-                    frozenReferenceTagID {
-
-                    // ----------------------------------------------
-                    // STEP 2 + STEP 3
-                    // Frozen persistent map geometry
-                    // ----------------------------------------------
-
-                    GameMapView(
-                        aprilTags:
-                            frozenAprilTags,
-
-                        referenceTagID:
-                            referenceTagID,
-
-                        course:
-                            course,
-                        
-                        allowsCourseDrawing:
+                            showsClearCourseButton:
                                 false,
-                        showsRawTrackPoints:
-                                creationStep == .drawRoad,
-                        selectedRawPointIndex: selectedRoadPointIndex,
-                        selectedMapObjectID: selectedMapObjectID,
-                        onSelectRawPoint: { index in
-                            if creationStep == .drawRoad { selectRoadPoint(index) }
-                        },
-                        onSelectMapObject: { id in
-                            if creationStep == .itemsObstacles { selectMapObject(id) }
-                        },
+
+                            allowsCourseDrawing:
+                                false,
+
+                            backgroundColor:
+                                .clear
+                        )
+                        .frame(
+                            width:
+                                mapSize,
+
+                            height:
+                                mapSize
+                        )
+                        .position(
+                            x:
+                                mapCenterX,
+
+                            y:
+                                mapCenterY
+                        )
+
+                    } else if let referenceTagID =
+                        frozenReferenceTagID {
+
+                        // ----------------------------------------------
+                        // STEP 2 + STEP 3
+                        // Frozen persistent map geometry
+                        // ----------------------------------------------
+
+                        GameMapView(
+                            aprilTags:
+                                frozenAprilTags,
+
+                            referenceTagID:
+                                referenceTagID,
+
+                            course:
+                                course,
                         
-                        mapObjects:
-                                $placedMapObjects,
+                            allowsCourseDrawing:
+                                    false,
+                            showsRawTrackPoints:
+                                    creationStep == .drawRoad,
+                            selectedRawPointIndex: selectedRoadPointIndex,
+                            isMovingRawPoint: isMovingSelection && selectedRoadPointIndex != nil,
+                            selectedMapObjectID: selectedMapObjectID,
+                            onSelectRawPoint: { index in
+                                if creationStep == .drawRoad { selectRoadPoint(index) }
+                            },
+                            onSelectMapObject: { id in
+                                if creationStep == .itemsObstacles { selectMapObject(id) }
+                            },
+                        
+                            mapObjects:
+                                    $placedMapObjects,
 
-                        allowsObjectPlacement:
-                                creationStep == .itemsObstacles && !isPlacingTreeTrigger,
+                            allowsObjectPlacement:
+                                    creationStep == .itemsObstacles && !isPlacingTreeTrigger,
 
-                        backgroundColor:
-                            .black.opacity(0.55),
+                            backgroundColor:
+                                .black.opacity(0.55),
 
-                        borderColor:
-                            .white.opacity(0.7),
+                            borderColor:
+                                .white.opacity(0.7),
 
-                        borderLineWidth:
-                            1
-                    )
-                    .frame(
-                        width:
-                            mapSize,
+                            borderLineWidth:
+                                1
+                        )
+                        .frame(
+                            width:
+                                mapSize,
 
-                        height:
-                            mapSize
-                    )
-                    .position(
-                        x:
-                            mapCenterX,
+                            height:
+                                mapSize
+                        )
+                        .position(
+                            x:
+                                mapCenterX,
 
-                        y:
-                            mapCenterY
-                    )
-                }
+                            y:
+                                mapCenterY
+                        )
+                    }
                 
-                if creationStep == .drawRoad || creationStep == .itemsObstacles {
-                    roadPlacementIndicator
-                        .position(x: geometry.size.width / 2, y: geometry.size.height * 0.62 - 44)
-                        .allowsHitTesting(false)
-                    if creationStep == .drawRoad && course.rawPoints.isEmpty {
-                        Text("Tap anywhere on the screen to place road markers")
-                            .font(.headline.bold())
-                            .foregroundStyle(.white)
-                            .multilineTextAlignment(.center)
-                            .fixedSize(horizontal: false, vertical: true)
-                            .frame(width: max(160, geometry.size.width - 156))
-                            .position(x: geometry.size.width / 2, y: geometry.size.height * 0.62 - 155)
+                    if creationStep == .drawRoad || creationStep == .itemsObstacles {
+                        roadPlacementIndicator
+                            .position(x: geometry.size.width / 2, y: geometry.size.height * 0.62 - 44)
                             .allowsHitTesting(false)
+                        if creationStep == .drawRoad && course.rawPoints.isEmpty {
+                            Text("Tap anywhere on the screen to place road markers")
+                                .font(.headline.bold())
+                                .foregroundStyle(.white)
+                                .multilineTextAlignment(.center)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .frame(width: max(160, geometry.size.width - 156))
+                                .position(x: geometry.size.width / 2, y: geometry.size.height * 0.62 - 155)
+                                .allowsHitTesting(false)
+                        }
+                    }
+
+                    stepControls(
+                        mapRightX: mapRightX,
+                        mapTopY: mapTopY,
+                        mapCenterY: creationStep == .createMap ? mapCenterY : geometry.size.height / 2,
+                        screenWidth: geometry.size.width
+                    )
+                    .zIndex(2)
+
+                    VStack(spacing: 0) {
+                        headerView
+                            .frame(height: 190, alignment: .top)
+                            .padding(.horizontal, 24)
+                            .padding(.top, 38)
+
+                        Spacer()
+
+                        footerView
+                            .frame(height: footerHeight, alignment: .bottom)
+                            .padding(.horizontal, 24)
+                            .padding(.bottom, 62)
+                    }
+                    .frame(width: geometry.size.width, height: geometry.size.height)
+
+                    if creationStep == .itemsObstacles {
+                        itemPalette(in: geometry.size, top: mapTopY)
+                        if showsItemInfo && itemInfoType != nil {
+                            itemInfoView
+                                .frame(width: max(100, mapCenterX - mapSize / 2 - 112),
+                                       height: mapSize, alignment: .top)
+                                .position(x: (104 + mapCenterX - mapSize / 2 - 8) / 2,
+                                          y: mapCenterY)
+                        }
                     }
                 }
 
-                stepControls(
-                    mapRightX: mapRightX,
-                    mapTopY: mapTopY,
-                    mapCenterY: creationStep == .createMap ? mapCenterY : geometry.size.height / 2,
-                    screenWidth: geometry.size.width
-                )
-                .zIndex(2)
-
-                VStack(spacing: 0) {
-                    headerView
-                        .frame(height: 190, alignment: .top)
-                        .padding(.horizontal, 24)
-                        .padding(.top, 38)
-
-                    Spacer()
-
-                    footerView
-                        .frame(height: footerHeight, alignment: .bottom)
-                        .padding(.horizontal, 24)
-                        .padding(.bottom, 62)
-                }
-                .frame(width: geometry.size.width, height: geometry.size.height)
-
-                if creationStep == .itemsObstacles {
-                    itemPalette(in: geometry.size, top: mapTopY)
-                    if showsItemInfo && itemInfoType != nil {
-                        itemInfoView
-                            .frame(width: max(100, mapCenterX - mapSize / 2 - 112),
-                                   height: mapSize, alignment: .top)
-                            .position(x: (104 + mapCenterX - mapSize / 2 - 8) / 2,
-                                      y: mapCenterY)
-                    }
+                if let editingMap, !isMapLocalized {
+                    MapLocalizationScreen(map: editingMap)
+                        .allowsHitTesting(false)
                 }
             }
         }
@@ -345,7 +355,7 @@ struct CreateMapView: View {
                 Text(creationStep.title)
                     .mapMenuTitleStyle()
             }
-            Text(creationStep.subtitle(referenceTagID: mapBuilder.referenceTagID))
+            creationStep.subtitle(referenceTagID: mapBuilder.referenceTagID)
                 .mapMenuSubtitleStyle()
                 .lineLimit(4)
                 .frame(height: 92, alignment: .top)
@@ -384,6 +394,7 @@ struct CreateMapView: View {
             placedMapObjects =
                 editingMap.mapObjects
             previewCoins = GameController.generateCoins(from: editingMap.trackPoints)
+            isMapLocalized = false
 
             mapName =
                 editingMap.name
@@ -441,20 +452,34 @@ struct CreateMapView: View {
                 gameMap: editingMap,
                 localizationResetID: localizationResetID,
                 requiredReferenceTagID: frozenReferenceTagID ?? editingMap?.referenceTagID ?? 0,
+                onReferenceTagLocalized: { isMapLocalized = true },
                 roadCourse: course,
-                isRoadCaptureActive: creationStep == .drawRoad,
+                isRoadCaptureActive: creationStep == .drawRoad
+                    && (editingMap == nil || isMapLocalized),
                 roadTapBottomInset: footerHeight - 5,
                 creationMapObjects: creationStep == .itemsObstacles
-                    ? placedMapObjects.filter { !isMovingSelection || $0.id != selectedMapObjectID } : nil,
-                creationCoins: creationStep == .itemsObstacles ? previewCoins : nil,
-                selectedPlacementType: activePlacementType,
+                    && (editingMap == nil || isMapLocalized)
+                    ? placedMapObjects : nil,
+                creationCoins: creationStep == .itemsObstacles
+                    && (editingMap == nil || isMapLocalized)
+                    ? previewCoins : nil,
+                selectedCreationMapObjectID: creationStep == .itemsObstacles
+                    ? selectedMapObjectID : nil,
+                selectedPlacementType: editingMap == nil || isMapLocalized
+                    ? activePlacementType : nil,
                 isMovingSelection: isMovingSelection,
                 onPlaceMapObject: { point in
                     placeSelectedObject(at: point)
                 },
                 onTapMapPoint: handleMapTap,
-                onLongPressMapPoint: selectMapObject(at:),
-                selectedEditPoint: selectedEditPoint
+                onLongPressMapPoint: { point in
+                    if creationStep == .drawRoad {
+                        selectRoadPoint(at: point)
+                    } else {
+                        selectMapObject(at: point)
+                    }
+                },
+                selectedRoadPointIndex: selectedRoadPointIndex
             )
         }
     }
@@ -466,21 +491,6 @@ struct CreateMapView: View {
         screenWidth: CGFloat
     ) -> some View {
         ZStack {
-            if creationStep == .itemsObstacles, let id = selectedMapObjectID {
-                Button {
-                    deleteMapObject(id: id)
-                    clearEditSelection()
-                } label: {
-                    Image(systemName: "xmark")
-                        .font(.headline.bold())
-                        .foregroundStyle(.white)
-                        .frame(width: 38, height: 38)
-                        .background(.red, in: Circle())
-                }
-                .accessibilityLabel("Delete selected item")
-                .position(x: screenWidth - 36, y: 90)
-            }
-
             if creationStep == .createMap,
                let nextStep = creationStep.nextStep, canContinue {
                 stepArrow(
@@ -550,7 +560,9 @@ struct CreateMapView: View {
 
         if creationStep == .itemsObstacles && targetStep != .itemsObstacles
             && isPlacingTreeTrigger {
-            placedMapObjects.removeLast()
+            if let id = placedMapObjects.last?.id {
+                MapObjectPlacement.remove(id: id, from: &placedMapObjects)
+            }
             isPlacingTreeTrigger = false
         }
         creationStep = targetStep
@@ -648,13 +660,10 @@ struct CreateMapView: View {
         }
 
 
-        placedMapObjects.removeLast()
+        MapObjectPlacement.remove(id: lastObject.id, from: &placedMapObjects)
         clearEditSelection()
         if isPlacingTreeTrigger {
             isPlacingTreeTrigger = false
-        } else if (lastObject.type == .tree && placedMapObjects.last?.type == .treeTrigger)
-                    || (lastObject.type == .treeTrigger && placedMapObjects.last?.type == .tree) {
-            placedMapObjects.removeLast()
         }
     }
 
@@ -761,10 +770,20 @@ struct CreateMapView: View {
                     clearEditSelection()
                 }
                 Button("Cancel") { clearEditSelection() }
+            } else if creationStep == .itemsObstacles {
+                Button("Delete", role: .destructive) {
+                    if let id = selectedMapObjectID {
+                        deleteMapObject(id: id)
+                    }
+                    clearEditSelection()
+                }
+                .tint(.red)
+                Button("Cancel") { clearEditSelection() }
             }
         }
-        .buttonStyle(.bordered)
-        .tint(.white)
+        .buttonStyle(.borderedProminent)
+        .tint(Color("BrandGreen"))
+        .foregroundStyle(.white)
     }
 
     private var activePlacementType: MapObjectType? {
@@ -773,21 +792,6 @@ struct CreateMapView: View {
             return placedMapObjects.first(where: { $0.id == id })?.type
         }
         return selectedMapObjectType.map { isPlacingTreeTrigger ? .treeTrigger : $0 }
-    }
-
-    private var selectedEditPoint: SIMD2<Float>? {
-        if isMovingSelection { return nil }
-        if creationStep == .drawRoad,
-           let index = selectedRoadPointIndex,
-           course.rawPoints.indices.contains(index) {
-            return course.rawPoints[index]
-        }
-        if creationStep == .itemsObstacles,
-           let id = selectedMapObjectID,
-           let object = placedMapObjects.first(where: { $0.id == id }) {
-            return SIMD2<Float>(object.x, object.z)
-        }
-        return nil
     }
 
     private func clearEditSelection() {
@@ -803,6 +807,16 @@ struct CreateMapView: View {
         isMovingSelection = false
     }
 
+    private func selectRoadPoint(at point: SIMD2<Float>?) {
+        guard creationStep == .drawRoad, let point,
+              let index = course.rawPoints.indices.min(by: {
+                  simd_distance(course.rawPoints[$0], point)
+                      < simd_distance(course.rawPoints[$1], point)
+              }), simd_distance(course.rawPoints[index], point) < 0.12
+        else { return }
+        selectRoadPoint(index)
+    }
+
     private func selectMapObject(_ id: UUID) {
         guard placedMapObjects.contains(where: { $0.id == id }) else { return }
         selectedMapObjectID = id
@@ -812,16 +826,8 @@ struct CreateMapView: View {
     }
 
     private func deleteMapObject(id: UUID) {
-        guard let index = placedMapObjects.firstIndex(where: { $0.id == id }) else { return }
-        let type = placedMapObjects[index].type
-        if type == .tree, index + 1 < placedMapObjects.count,
-           placedMapObjects[index + 1].type == .treeTrigger {
-            placedMapObjects.remove(at: index + 1)
-        } else if type == .treeTrigger, index > 0,
-                  placedMapObjects[index - 1].type == .tree {
-            placedMapObjects.remove(at: index - 1)
-        }
-        placedMapObjects.removeAll { $0.id == id }
+        guard let type = MapObjectPlacement.remove(id: id, from: &placedMapObjects)
+        else { return }
         if type == .tree { isPlacingTreeTrigger = false }
     }
 
@@ -842,13 +848,6 @@ struct CreateMapView: View {
         }
 
         if creationStep == .drawRoad {
-            if let index = course.rawPoints.indices.min(by: {
-                simd_distance(course.rawPoints[$0], point)
-                    < simd_distance(course.rawPoints[$1], point)
-            }), simd_distance(course.rawPoints[index], point) < 0.12 {
-                selectRoadPoint(index)
-                return true
-            }
             if selectedRoadPointIndex != nil {
                 clearEditSelection()
                 return true
@@ -872,21 +871,14 @@ struct CreateMapView: View {
 
     private func placeSelectedObject(at point: SIMD2<Float>) {
         guard creationStep == .itemsObstacles,
-              let selectedMapObjectType,
-              let referenceTagID = frozenReferenceTagID else { return }
+              let selectedMapObjectType else { return }
         if selectedMapObjectType == .tree {
             let type: MapObjectType = isPlacingTreeTrigger ? .treeTrigger : .tree
-            placedMapObjects.append(PlacedMapObject(type: type, x: point.x, z: point.y))
+            MapObjectPlacement.add(type, at: point, to: &placedMapObjects)
             isPlacingTreeTrigger.toggle()
             return
         }
-        GameMapView(
-            aprilTags: frozenAprilTags,
-            referenceTagID: referenceTagID,
-            course: course,
-            mapObjects: $placedMapObjects,
-            allowsObjectPlacement: true
-        ).addObject(type: selectedMapObjectType, point: point)
+        MapObjectPlacement.add(selectedMapObjectType, at: point, to: &placedMapObjects)
     }
 
     private var itemInfoType: MapObjectType? {
@@ -946,7 +938,7 @@ struct CreateMapView: View {
                 }
 
                 Button {
-                    withAnimation { proxy.scrollTo(obstacles[obstacles.count - 1], anchor: .bottom) }
+                    withAnimation { proxy.scrollTo("suggest-item", anchor: .bottom) }
                 } label: {
                     Image(systemName: "chevron.down")
                         .frame(width: 70, height: 28)
@@ -1000,6 +992,31 @@ struct CreateMapView: View {
                     )
                     .id(type)
                 }
+
+                Button {
+                    var email = URLComponents()
+                    email.scheme = "mailto"
+                    email.path = "hello@sinamatic.de"
+                    email.queryItems = [
+                        URLQueryItem(name: "subject", value: "EdukARt - Item Vorschlag"),
+                        URLQueryItem(name: "body", value: "Hi Sina, Ich hab eine Idee für ein Item: ")
+                    ]
+                    if let url = email.url {
+                        openURL(url)
+                    }
+                } label: {
+                    Text("suggest item")
+                        .font(.caption2.bold())
+                        .multilineTextAlignment(.center)
+                        .frame(width: 70, height: 66)
+                        .background(Color.black.opacity(0.55))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 18)
+                                .stroke(Color.white.opacity(0.7), lineWidth: 1)
+                        }
+                        .clipShape(RoundedRectangle(cornerRadius: 18))
+                }
+                .id("suggest-item")
             }
         }
     }
@@ -1195,16 +1212,18 @@ private enum CreationStep {
         }
     }
 
-    func subtitle(referenceTagID: Int?) -> String {
+    func subtitle(referenceTagID: Int?) -> Text {
         switch self {
         case .createMap:
             referenceTagID == nil
-            ? "Scan the first AprilTag carefully: the red reference tag is where the map must be placed when the game starts."
-            : "The red reference tag anchors the map in the game. Continue scanning the remaining AprilTags."
+            ? Text("Scan the first AprilTag carefully: the red reference tag is where the map must be placed when the game starts.")
+            : Text("The red reference tag anchors the map in the game. Continue scanning the remaining AprilTags.")
         case .drawRoad:
-            "Scan the reference AprilTag again to localize, then tap to place road points."
+            Text("Scan the reference AprilTag again to localize, then tap to place road points. Tap and hold a road point to edit it.")
         case .itemsObstacles:
-            "Select an item below, aim at the floor and tap to place it. Tap the info icon to show or hide hints."
+            Text("Select an item below, aim at the floor and tap to place it. Tap and hold an item to edit it. Tap ")
+                + Text(Image(systemName: "info.circle"))
+                + Text(" for hints.")
         }
     }
 

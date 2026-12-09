@@ -380,7 +380,7 @@ enum MapObjectType:
             return 0.138 // Another 15% larger
 
         case .eggs:
-            return 0.10 // ToDo: size
+            return 0.07 // 30% smaller collision radius
 
         case .shit:
             return 0.07776 // Another 10% smaller
@@ -398,7 +398,7 @@ enum MapObjectType:
             return nil
 
         case .tree:
-            return 0.09 // 10% smaller
+            return 0.072 // 20% smaller collision radius
 
         case .treeTrigger:
             return 0.18 // ToDo: size
@@ -420,7 +420,7 @@ enum MapObjectType:
             return 0.15 // Broad-phase radius; precise collision uses blockingBoxSize.
 
         case .tree:
-            return 0.09 // 10% smaller
+            return 0.072 // 20% smaller collision radius
 
         default:
             return nil
@@ -544,5 +544,47 @@ struct PlacedMapObject:
 
         self.rotation =
             rotation
+    }
+}
+
+enum MapObjectPlacement {
+    static func add(
+        _ type: MapObjectType,
+        at point: SIMD2<Float>,
+        rotation: Float = 0,
+        to objects: inout [PlacedMapObject]
+    ) {
+        objects.append(PlacedMapObject(
+            type: type, x: point.x, z: point.y, rotation: rotation
+        ))
+    }
+
+    static func addTree(
+        at tree: SIMD2<Float>,
+        trigger: SIMD2<Float>,
+        rotation: Float,
+        to objects: inout [PlacedMapObject]
+    ) {
+        add(.tree, at: tree, rotation: rotation, to: &objects)
+        add(.treeTrigger, at: trigger, rotation: rotation, to: &objects)
+    }
+
+    @discardableResult
+    static func remove(id: UUID, from objects: inout [PlacedMapObject]) -> MapObjectType? {
+        guard let index = objects.firstIndex(where: { $0.id == id }) else { return nil }
+        let type = objects[index].type
+        let partner: Int?
+        if type == .tree, index + 1 < objects.count,
+           objects[index + 1].type == .treeTrigger {
+            partner = index + 1
+        } else if type == .treeTrigger, index > 0,
+                  objects[index - 1].type == .tree {
+            partner = index - 1
+        } else {
+            partner = nil
+        }
+        if let partner { objects.remove(at: partner) }
+        objects.removeAll { $0.id == id }
+        return type
     }
 }

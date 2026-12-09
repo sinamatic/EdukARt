@@ -16,6 +16,7 @@ struct CoursesView: View {
     @StateObject private var mapBuilder = AprilTagMapBuilder()
 
     @State private var editingMap: GameMap?
+    @State private var selectedMapID: GameMap.ID?
     @State private var isShowingEditView = false
 
     var body: some View {
@@ -40,16 +41,23 @@ struct CoursesView: View {
                     .font(.headline)
                     .foregroundStyle(.white)
 
-                Text("Swipe a course to edit or delete it.")
+                Text("Select a course to edit it, or swipe to edit or delete.")
                     .font(.caption)
                     .foregroundStyle(.white.opacity(0.65))
 
                 SavedMapsListView(
                     gameMapStore: gameMapStore,
+                    selectedMapID: selectedMapID,
+                    onSelect: { selectedMapID = $0.id },
                     showsCourseActions: true,
                     onEdit: beginEditing,
                     onDelete: gameMapStore.delete
                 )
+
+                if let selectedMap = gameMapStore.maps.first(where: { $0.id == selectedMapID }) {
+                    Button("Edit Course") { beginEditing(selectedMap) }
+                        .buttonStyle(MapMenuButtonStyle(color: Color("BrandGreen")))
+                }
             }
             .padding(.bottom, 50)
         }

@@ -11,7 +11,7 @@ struct ARAnimatedMapObject {
 }
 
 enum ARMapObjectContent {
-    static func makeEntity(for object: PlacedMapObject) throws -> Entity? {
+    static func makeEntity(for object: PlacedMapObject, selected: Bool = false) throws -> Entity? {
         guard let modelName = object.type.modelName else { return nil }
         let model = try Entity.load(named: modelName)
         if object.type == .eggs || object.type == .eggCup {
@@ -25,6 +25,7 @@ enum ARMapObjectContent {
             branches.position.z += 0.5 * (trunkTop - trunk.position.z)
             trunk.scale.z *= 1.5
         }
+        if selected { recolor(model, to: .magenta) }
         model.scale *= SIMD3<Float>(repeating: object.type.arModelScale)
 
         let root = Entity()
@@ -37,15 +38,19 @@ enum ARMapObjectContent {
     }
 
     static func makeWhite(_ entity: Entity) {
+        recolor(entity, to: .white)
+    }
+
+    private static func recolor(_ entity: Entity, to color: UIColor) {
         if let modelEntity = entity as? ModelEntity,
            var model = modelEntity.model {
             model.materials = model.materials.map { _ in
-                SimpleMaterial(color: .white, isMetallic: false)
+                SimpleMaterial(color: color, isMetallic: false)
             }
             modelEntity.model = model
         }
         for child in entity.children {
-            makeWhite(child)
+            recolor(child, to: color)
         }
     }
 

@@ -126,6 +126,28 @@ struct GameResult:
 
     let score:
         Int
+
+    var rankingTime: TimeInterval {
+        resultingTime ?? elapsedTime
+    }
+}
+
+enum LeaderboardStore {
+    private static func key(for mapID: UUID) -> String {
+        "leaderboard-\(mapID.uuidString)"
+    }
+
+    static func load(for mapID: UUID) -> [GameResult] {
+        guard let data = UserDefaults.standard.data(forKey: key(for: mapID)),
+              let results = try? JSONDecoder().decode([GameResult].self, from: data)
+        else { return [] }
+        return results.sorted { $0.rankingTime < $1.rankingTime }
+    }
+
+    static func save(_ results: [GameResult], for mapID: UUID) {
+        guard let data = try? JSONEncoder().encode(results) else { return }
+        UserDefaults.standard.set(data, forKey: key(for: mapID))
+    }
 }
 
 
@@ -705,6 +727,7 @@ final class GameController:
 
         isRaceRunning =
             true
+        GameMapStore.recordRide(for: map)
 
         timerTask?
             .cancel()
@@ -813,17 +836,7 @@ final class GameController:
             result
         )
 
-        leaderboard.sort {
-            Self.rankingTime(
-                for:
-                    $0
-            )
-            <
-            Self.rankingTime(
-                for:
-                    $1
-            )
-        }
+        leaderboard.sort { $0.rankingTime < $1.rankingTime }
 
         saveLeaderboard()
     }
@@ -1950,10 +1963,7 @@ final class GameController:
         guard let bestTime =
             leaderboard
                 .map({
-                    Self.rankingTime(
-                        for:
-                            $0
-                    )
+                    $0.rankingTime
                 })
                 .min()
         else {
@@ -2074,64 +2084,13 @@ final class GameController:
     }
 
 
-    private var leaderboardKey:
-        String {
-
-        "leaderboard-\(map.id.uuidString)"
-    }
-
-
     private func loadLeaderboard() {
-
-        guard let data =
-            UserDefaults.standard.data(
-                forKey:
-                    leaderboardKey
-            ),
-              let decoded =
-                try? JSONDecoder()
-                    .decode(
-                        [GameResult].self,
-                        from:
-                            data
-                    )
-        else {
-            return
-        }
-
-        leaderboard =
-            decoded
-
-        leaderboard.sort {
-            Self.rankingTime(
-                for:
-                    $0
-            )
-            <
-            Self.rankingTime(
-                for:
-                    $1
-            )
-        }
+        leaderboard = LeaderboardStore.load(for: map.id)
     }
 
 
     private func saveLeaderboard() {
-
-        guard let data =
-            try? JSONEncoder()
-                .encode(
-                    leaderboard
-                )
-        else {
-            return
-        }
-
-        UserDefaults.standard.set(
-            data,
-            forKey:
-                leaderboardKey
-        )
+        LeaderboardStore.save(leaderboard, for: map.id)
     }
 
 
@@ -2225,13 +2184,4 @@ final class GameController:
     }
 
 
-    private static func rankingTime(
-        for result:
-            GameResult
-    ) -> TimeInterval {
-
-        result.resultingTime
-        ??
-        result.elapsedTime
-    }
 }

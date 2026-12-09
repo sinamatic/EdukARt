@@ -130,6 +130,14 @@ private func applyCompatibleOpacity(_ opacity: Float, to entity: Entity) {
     }
 }
 
+private func setEntityOpacity(_ opacity: Float, on entity: Entity) {
+    if #available(iOS 18.0, *) {
+        entity.components.set(OpacityComponent(opacity: opacity))
+    } else {
+        applyCompatibleOpacity(opacity, to: entity)
+    }
+}
+
 final class ARCoinRenderer {
 
     private var coinEntities:
@@ -565,12 +573,13 @@ struct CameraARView: UIViewRepresentable {
     let roadTapBottomInset: CGFloat
     let creationMapObjects: [PlacedMapObject]?
     let creationCoins: [GameCoin]?
+    let selectedCreationMapObjectID: UUID?
     let selectedPlacementType: MapObjectType?
     let isMovingSelection: Bool
     let onPlaceMapObject: (SIMD2<Float>) -> Void
     let onTapMapPoint: (SIMD2<Float>?) -> Bool
     let onLongPressMapPoint: (SIMD2<Float>?) -> Void
-    let selectedEditPoint: SIMD2<Float>?
+    let selectedRoadPointIndex: Int?
 
     init(
         eduardModelStore: EduardModelStore,
@@ -591,12 +600,13 @@ struct CameraARView: UIViewRepresentable {
         roadTapBottomInset: CGFloat = 0,
         creationMapObjects: [PlacedMapObject]? = nil,
         creationCoins: [GameCoin]? = nil,
+        selectedCreationMapObjectID: UUID? = nil,
         selectedPlacementType: MapObjectType? = nil,
         isMovingSelection: Bool = false,
         onPlaceMapObject: @escaping (SIMD2<Float>) -> Void = { _ in },
         onTapMapPoint: @escaping (SIMD2<Float>?) -> Bool = { _ in false },
         onLongPressMapPoint: @escaping (SIMD2<Float>?) -> Void = { _ in },
-        selectedEditPoint: SIMD2<Float>? = nil
+        selectedRoadPointIndex: Int? = nil
     ) {
 
         self.eduardModelStore =
@@ -640,12 +650,13 @@ struct CameraARView: UIViewRepresentable {
         self.roadTapBottomInset = roadTapBottomInset
         self.creationMapObjects = creationMapObjects
         self.creationCoins = creationCoins
+        self.selectedCreationMapObjectID = selectedCreationMapObjectID
         self.selectedPlacementType = selectedPlacementType
         self.isMovingSelection = isMovingSelection
         self.onPlaceMapObject = onPlaceMapObject
         self.onTapMapPoint = onTapMapPoint
         self.onLongPressMapPoint = onLongPressMapPoint
-        self.selectedEditPoint = selectedEditPoint
+        self.selectedRoadPointIndex = selectedRoadPointIndex
     }
 
     // MARK: - Coordinator
@@ -706,16 +717,16 @@ struct CameraARView: UIViewRepresentable {
             target: context.coordinator,
             action: #selector(Coordinator.handleRoadTap(_:))
         )
-        let itemLongPress = UILongPressGestureRecognizer(
+        let mapPointLongPress = UILongPressGestureRecognizer(
             target: context.coordinator,
-            action: #selector(Coordinator.handleItemLongPress(_:))
+            action: #selector(Coordinator.handleMapPointLongPress(_:))
         )
-        itemLongPress.minimumPressDuration = 0.4
-        itemLongPress.isEnabled = false
-        context.coordinator.itemLongPressRecognizer = itemLongPress
-        roadTap.require(toFail: itemLongPress)
+        mapPointLongPress.minimumPressDuration = 0.4
+        mapPointLongPress.isEnabled = false
+        context.coordinator.mapPointLongPressRecognizer = mapPointLongPress
+        roadTap.require(toFail: mapPointLongPress)
         arView.addGestureRecognizer(roadTap)
-        arView.addGestureRecognizer(itemLongPress)
+        arView.addGestureRecognizer(mapPointLongPress)
 
 
         // --------------------------------------------------
@@ -904,8 +915,8 @@ struct CameraARView: UIViewRepresentable {
             isActive: isRoadCaptureActive,
             bottomInset: roadTapBottomInset
         )
-        context.coordinator.syncRoadPreview()
-        context.coordinator.updateEditSelection(selectedEditPoint)
+        context.coordinator.creationMapObjects = creationMapObjects
+        context.coordinator.creationCoins = creationCoins
         context.coordinator.configureObjectPlacement(
             isActive: creationMapObjects != nil,
             selectedType: selectedPlacementType,
@@ -915,6 +926,11 @@ struct CameraARView: UIViewRepresentable {
             onTapMapPoint: onTapMapPoint,
             onLongPressMapPoint: onLongPressMapPoint
         )
+        context.coordinator.selectMapObject(
+            id: selectedCreationMapObjectID, isMoving: isMovingSelection
+        )
+        context.coordinator.selectedRoadPointIndex = selectedRoadPointIndex
+        context.coordinator.syncRoadPreview()
 
         if context.coordinator.lastLocalizationResetID
             != localizationResetID {
@@ -1014,7 +1030,7 @@ struct CameraARView: UIViewRepresentable {
     {
 
         weak var arView: ARView?
-        weak var itemLongPressRecognizer: UILongPressGestureRecognizer?
+        weak var mapPointLongPressRecognizer: UILongPressGestureRecognizer?
         var mapAnchor: AnchorEntity?
         var mapRoot: Entity?
         private var isMapLocalized = false
@@ -1105,15 +1121,21 @@ struct CameraARView: UIViewRepresentable {
         private let trackRenderer =
             ARTrackRenderer()
         private let roadCourse: Course?
+        var creationMapObjects: [PlacedMapObject]?
+        var creationCoins: [GameCoin]?
         private var isRoadCaptureActive = false
         private var roadTapBottomInset: CGFloat = 0
         private var previewPoints: [SIMD2<Float>] = []
         private var renderedTrackPoints: [SIMD2<Float>] = []
-        private var editSelectionMarker: ModelEntity?
+        var selectedRoadPointIndex: Int?
+        private var previewSelectedRoadPointIndex: Int?
+        private var previewIsMovingSelection = false
         private var placementPoint: SIMD2<Float>?
         private var firstRoadPointAngle: Float = 0
         private var selectedPlacementType: MapObjectType?
+        private var selectedMapObjectID: UUID?
         private var isMovingSelection = false
+        private var renderedObjectIsMovingSelection = false
         private var onPlaceMapObject: (SIMD2<Float>) -> Void = { _ in }
         private var onTapMapPoint: (SIMD2<Float>?) -> Bool = { _ in false }
         private var onLongPressMapPoint: (SIMD2<Float>?) -> Void = { _ in }
@@ -1347,7 +1369,7 @@ struct CameraARView: UIViewRepresentable {
             self.onTapMapPoint = onTapMapPoint
             self.onLongPressMapPoint = onLongPressMapPoint
             allowsItemSelection = isActive
-            itemLongPressRecognizer?.isEnabled = isActive
+            mapPointLongPressRecognizer?.isEnabled = isActive || isRoadCaptureActive
             showsCollisionDebugCircles = isActive
             if selectedType == nil {
                 objectPlacementPreview?.removeFromParent()
@@ -1355,8 +1377,19 @@ struct CameraARView: UIViewRepresentable {
             }
         }
 
-        @objc func handleItemLongPress(_ recognizer: UILongPressGestureRecognizer) {
-            guard recognizer.state == .began, allowsItemSelection,
+        func selectMapObject(id: UUID?, isMoving: Bool) {
+            guard selectedMapObjectID != id || renderedObjectIsMovingSelection != isMoving else { return }
+            for changedID in [selectedMapObjectID, id].compactMap({ $0 }) {
+                mapObjectEntities[changedID]?.removeFromParent()
+                mapObjectEntities[changedID] = nil
+            }
+            selectedMapObjectID = id
+            renderedObjectIsMovingSelection = isMoving
+        }
+
+        @objc func handleMapPointLongPress(_ recognizer: UILongPressGestureRecognizer) {
+            guard recognizer.state == .began,
+                  (isRoadCaptureActive || allowsItemSelection),
                   !isMovingSelection, let arView,
                   recognizer.location(in: arView).y < arView.bounds.height - roadTapBottomInset
             else { return }
@@ -1385,9 +1418,6 @@ struct CameraARView: UIViewRepresentable {
             }
             guard isRoadCaptureActive else { return }
             guard let course = roadCourse else { return }
-            if let last = course.rawPoints.last, simd_distance(last, point) < 0.05 {
-                return
-            }
             if course.rawPoints.isEmpty && !course.trackPoints.isEmpty {
                 course.beginDrawing()
             }
@@ -1398,7 +1428,7 @@ struct CameraARView: UIViewRepresentable {
                     * SIMD4<Float>(forward.x, 0, forward.z, 0)
                 firstRoadPointAngle = atan2(local.x, local.z)
             }
-            course.addRawPoint(x: point.x, z: point.y)
+            guard course.addOrInsertRawPoint(point) else { return }
             if !course.trackPoints.isEmpty {
                 course.finishDrawing()
             }
@@ -1411,7 +1441,9 @@ struct CameraARView: UIViewRepresentable {
                 ? floorPoint.flatMap { roadCourse?.nearestTrackPoint(to: $0) } : floorPoint
             guard let mapRoot else { return }
             trackRenderer.updatePlacementPoint(
-                isRoadCaptureActive ? placementPoint : nil, parent: mapRoot
+                isRoadCaptureActive ? placementPoint : nil,
+                selected: isRoadCaptureActive && isMovingSelection,
+                parent: mapRoot
             )
             guard let type = selectedPlacementType, let point = placementPoint else {
                 objectPlacementPreview?.isEnabled = false
@@ -1421,25 +1453,19 @@ struct CameraARView: UIViewRepresentable {
                 do {
                     let object = PlacedMapObject(type: type, x: 0, z: 0)
                     objectPlacementPreview = type == .treeTrigger
-                        ? makeTreeTriggerMarker(for: object)
-                        : try ARMapObjectContent.makeEntity(for: object)
+                        ? makeTreeTriggerMarker(for: object, selected: isMovingSelection)
+                        : try ARMapObjectContent.makeEntity(for: object, selected: isMovingSelection)
                     if let objectPlacementPreview {
-                        if type != .tree && type != .treeTrigger,
-                           let radius = type.triggerRadius {
+                        for shape in collisionDebugShapes(for: type) {
                             let circle = makeCollisionDebugCircle(
-                                radius: radius,
-                                color: type == .oil ? .orange : .red
+                                radius: shape.radius,
+                                color: shape.color,
+                                boxSize: shape.boxSize
                             )
-                            circle.position.y = 0.012
-                            objectPlacementPreview.addChild(circle)
-                        }
-                        if let radius = type.blockingRadius {
-                            let circle = makeCollisionDebugCircle(
-                                radius: radius, boxSize: type.blockingBoxSize
-                            )
-                            circle.position.y = 0.032
+                            circle.position.y = shape.yOffset
                             circle.orientation = simd_quatf(
-                                angle: type.blockingBoxRotationOffset,
+                                angle: shape.kind == "blocking"
+                                    ? type.blockingBoxRotationOffset : 0,
                                 axis: SIMD3<Float>(0, 1, 0)
                             )
                             objectPlacementPreview.addChild(circle)
@@ -1477,56 +1503,41 @@ struct CameraARView: UIViewRepresentable {
             return point.x.isFinite && point.y.isFinite ? point : nil
         }
 
-        func syncRoadPreview() {
+        func syncRoadPreview(force: Bool = false) {
             guard let course = roadCourse, let mapRoot else { return }
-            if course.trackPoints != renderedTrackPoints {
-                if course.trackPoints.count >= 2 {
-                    trackRenderer.render(trackPoints: course.storedTrackPoints(), parent: mapRoot)
+            let roadPoints = isRoadCaptureActive ? course.rawPoints : course.trackPoints
+            if force || roadPoints != renderedTrackPoints {
+                if roadPoints.count >= 2 {
+                    trackRenderer.render(
+                        trackPoints: roadPoints.map { StoredTrackPoint(x: $0.x, z: $0.y) },
+                        parent: mapRoot
+                    )
                 } else {
                     mapRoot.findEntity(named: "ARTrack")?.removeFromParent()
                 }
-                renderedTrackPoints = course.trackPoints
+                renderedTrackPoints = roadPoints
             }
 
             let points = isRoadCaptureActive ? course.rawPoints : []
-            guard points != previewPoints else { return }
+            guard force || points != previewPoints
+                    || selectedRoadPointIndex != previewSelectedRoadPointIndex
+                    || isMovingSelection != previewIsMovingSelection else { return }
             trackRenderer.clearPreview()
             previewPoints = points
-            for point in points {
-                trackRenderer.appendPreviewPoint(point, parent: mapRoot)
-            }
-            if course.trackPoints.isEmpty {
-                if points.count == 1 {
-                    trackRenderer.appendPreviewStart(
-                        at: points[0], angle: firstRoadPointAngle, parent: mapRoot
-                    )
-                }
-                if points.count >= 2 {
-                    for index in 1..<points.count {
-                        trackRenderer.appendPreviewSegment(
-                            from: points[index - 1], to: points[index], parent: mapRoot
-                        )
-                    }
-                }
-            }
-        }
-
-        func updateEditSelection(_ point: SIMD2<Float>?) {
-            guard let mapRoot, let point else {
-                editSelectionMarker?.removeFromParent()
-                editSelectionMarker = nil
-                return
-            }
-            if editSelectionMarker?.parent !== mapRoot {
-                editSelectionMarker?.removeFromParent()
-                let marker = ModelEntity(
-                    mesh: .compatibleCylinder(height: 0.006, radius: 0.065),
-                    materials: [UnlitMaterial(color: UIColor(named: "BrandGreen") ?? .green)]
+            previewSelectedRoadPointIndex = selectedRoadPointIndex
+            previewIsMovingSelection = isMovingSelection
+            for (index, point) in points.enumerated() {
+                trackRenderer.appendPreviewPoint(
+                    point, selected: index == selectedRoadPointIndex,
+                    dimmed: index == selectedRoadPointIndex && isMovingSelection,
+                    parent: mapRoot
                 )
-                mapRoot.addChild(marker)
-                editSelectionMarker = marker
             }
-            editSelectionMarker?.position = SIMD3<Float>(point.x, 0.045, point.y)
+            if points.count == 1 {
+                trackRenderer.appendPreviewStart(
+                    at: points[0], angle: firstRoadPointAngle, parent: mapRoot
+                )
+            }
         }
 
         // ==================================================
@@ -1772,14 +1783,9 @@ struct CameraARView: UIViewRepresentable {
                                         with:
                                             mapRootTransform
                                     )
+                                    self.onReferenceTagLocalized()
                                 }
                             }
-                        }
-
-                        DispatchQueue.main.async {
-
-                            self
-                                .onReferenceTagLocalized()
                         }
                     }
 
@@ -2655,6 +2661,7 @@ struct CameraARView: UIViewRepresentable {
                 return
             }
 
+            let isFirstLocalization = !isMapLocalized
             isMapLocalized = true
             mapAnchor.setTransformMatrix(
                 referenceWorldTransform,
@@ -2669,10 +2676,21 @@ struct CameraARView: UIViewRepresentable {
                 )
 
 
-            renderTrackIfNeeded(
-                in:
-                    mapRoot
-            )
+            if roadCourse != nil {
+                if isFirstLocalization { syncRoadPreview(force: true) }
+                if isFirstLocalization, let creationMapObjects {
+                    updateRuntimeMapObjects(
+                        creationMapObjects,
+                        revealedTreeIDs: Set(creationMapObjects.filter { $0.type == .tree }.map(\.id)),
+                        animates: false
+                    )
+                }
+                if isFirstLocalization, let creationCoins {
+                    updateCoins(creationCoins, animates: false)
+                }
+            } else {
+                renderTrackIfNeeded(in: mapRoot)
+            }
 
             attach(
                 simulationRoot,
@@ -2841,9 +2859,12 @@ struct CameraARView: UIViewRepresentable {
 
                     let marker =
                         makeTreeTriggerMarker(
-                            for:
-                                object
+                            for: object,
+                            selected: object.id == selectedMapObjectID
                         )
+                    if object.id == selectedMapObjectID && isMovingSelection {
+                        setEntityOpacity(0.5, on: marker)
+                    }
 
                     mapRoot.addChild(
                         marker
@@ -2870,8 +2891,13 @@ struct CameraARView: UIViewRepresentable {
 
 
                 do {
-                    guard let objectRoot = try ARMapObjectContent.makeEntity(for: object) else {
+                    guard let objectRoot = try ARMapObjectContent.makeEntity(
+                        for: object, selected: object.id == selectedMapObjectID
+                    ) else {
                         continue
+                    }
+                    if object.id == selectedMapObjectID && isMovingSelection {
+                        setEntityOpacity(0.5, on: objectRoot)
                     }
 
                     if object.type == .tree {
@@ -2982,7 +3008,8 @@ struct CameraARView: UIViewRepresentable {
 
         private func makeTreeTriggerMarker(
             for object:
-                PlacedMapObject
+                PlacedMapObject,
+            selected: Bool = false
         ) -> Entity {
 
             let mesh =
@@ -2994,7 +3021,8 @@ struct CameraARView: UIViewRepresentable {
                 )
 
             let material = UnlitMaterial(
-                color: UIColor(displayP3Red: 0.262, green: 0.122, blue: 0.0003, alpha: 1)
+                color: selected ? .magenta
+                    : UIColor(displayP3Red: 0.262, green: 0.122, blue: 0.0003, alpha: 1)
             )
 
             let marker =
@@ -3047,6 +3075,32 @@ struct CameraARView: UIViewRepresentable {
 
         // MARK: - Collision Debug Circles
 
+        private struct CollisionDebugShape {
+            let kind: String
+            let radius: Float
+            let boxSize: SIMD2<Float>?
+            let color: UIColor
+            let yOffset: Float
+        }
+
+        private func collisionDebugShapes(for type: MapObjectType) -> [CollisionDebugShape] {
+            var shapes: [CollisionDebugShape] = []
+            if type != .tree && type != .treeTrigger,
+               let radius = type.triggerRadius {
+                shapes.append(CollisionDebugShape(
+                    kind: "trigger", radius: radius, boxSize: nil,
+                    color: type == .oil ? .orange : .red, yOffset: 0.012
+                ))
+            }
+            if let radius = type.blockingRadius {
+                shapes.append(CollisionDebugShape(
+                    kind: "blocking", radius: radius,
+                    boxSize: type.blockingBoxSize, color: .red, yOffset: 0.032
+                ))
+            }
+            return shapes
+        }
+
         private func updateCollisionDebugCircles(
             for objects:
                 [PlacedMapObject],
@@ -3068,74 +3122,13 @@ struct CameraARView: UIViewRepresentable {
 
             for (index, object) in objects.enumerated() {
                 let layerOffset = Float(index) * 0.004
-
-                if object.type != .tree && object.type != .treeTrigger,
-                   let triggerRadius = object.type.triggerRadius {
-
-                    let id =
-                        collisionDebugCircleID(
-                            object:
-                                object,
-
-                            kind:
-                                "trigger"
-                        )
-
-                    activeDebugIDs.insert(
-                        id
-                    )
-
+                for shape in collisionDebugShapes(for: object.type) {
+                    let id = collisionDebugCircleID(object: object, kind: shape.kind)
+                    activeDebugIDs.insert(id)
                     updateCollisionDebugCircle(
-                        id:
-                            id,
-
-                        object:
-                            object,
-
-                        radius:
-                            triggerRadius,
-
-                        yOffset:
-                            0.012 + layerOffset,
-
-                        color: object.type == .oil ? .orange : .red,
-                        in:
-                            mapRoot
-                    )
-                }
-
-                if let blockingRadius =
-                    object.type.blockingRadius {
-
-                    let id =
-                        collisionDebugCircleID(
-                            object:
-                                object,
-
-                            kind:
-                                "blocking"
-                        )
-
-                    activeDebugIDs.insert(
-                        id
-                    )
-
-                    updateCollisionDebugCircle(
-                        id:
-                            id,
-
-                        object:
-                            object,
-
-                        radius:
-                            blockingRadius,
-
-                        yOffset:
-                            0.032 + layerOffset,
-
-                        boxSize: object.type.blockingBoxSize,
-                        in:
-                            mapRoot
+                        id: id, object: object, radius: shape.radius,
+                        yOffset: shape.yOffset + layerOffset,
+                        color: shape.color, boxSize: shape.boxSize, in: mapRoot
                     )
                 }
             }

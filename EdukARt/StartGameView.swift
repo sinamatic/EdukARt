@@ -227,6 +227,7 @@ struct MapCardView: View {
 
     let map: GameMap
     let isSelected: Bool
+    @State private var rideCount = 0
 
     var body: some View {
         HStack(spacing: 12) {
@@ -238,11 +239,11 @@ struct MapCardView: View {
                     .font(.headline)
                     .foregroundStyle(.white)
 
-                Text("Coins 0 | Items 0 | Obstacles 0")
+                Text("Coins \(GameController.generateCoins(from: map.trackPoints).count) | Items & Obstacles \(map.mapObjects.filter { $0.type != .treeTrigger }.count)")
                     .font(.caption)
                     .foregroundStyle(.white.opacity(0.72))
 
-                Text("Route - | Best Time -")
+                Text("Created \(map.createdAt.formatted(date: .abbreviated, time: .omitted)) | Rides \(rideCount)")
                     .font(.caption)
                     .foregroundStyle(.white.opacity(0.72))
             }
@@ -263,6 +264,7 @@ struct MapCardView: View {
                 )
         }
         .clipShape(RoundedRectangle(cornerRadius: 14))
+        .onAppear { rideCount = GameMapStore.rideCount(for: map) }
     }
 }
 

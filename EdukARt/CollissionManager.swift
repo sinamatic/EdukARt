@@ -309,7 +309,7 @@ final class CollisionManager {
             )
             let predictedDistance = blockingDistance(
                 from: predictedPosition, to: obstaclePosition,
-                boxSize: boxSize, rotation: object.rotation
+                boxSize: boxSize, rotation: object.rotation + object.type.blockingBoxRotationOffset
             )
 
 
