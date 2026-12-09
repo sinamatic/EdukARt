@@ -1,5 +1,6 @@
 import RealityKit
 import simd
+import UIKit
 
 struct ARAnimatedMapObject {
     let entity: Entity
@@ -13,6 +14,17 @@ enum ARMapObjectContent {
     static func makeEntity(for object: PlacedMapObject) throws -> Entity? {
         guard let modelName = object.type.modelName else { return nil }
         let model = try Entity.load(named: modelName)
+        if object.type == .eggs || object.type == .eggCup {
+            makeWhite(model)
+        }
+        if object.type == .tree,
+           let trunk = model.findEntity(named: "cartoon_tree_round_trunk"),
+           let branches = model.findEntity(named: "cartoon_tree_round_branches") {
+            // The USDZ is Z-up. Stretch only the trunk and move the unchanged canopy above it.
+            let trunkTop = trunk.visualBounds(relativeTo: trunk.parent).max.z
+            branches.position.z += 0.5 * (trunkTop - trunk.position.z)
+            trunk.scale.z *= 1.5
+        }
         model.scale *= SIMD3<Float>(repeating: object.type.arModelScale)
 
         let root = Entity()
@@ -22,6 +34,19 @@ enum ARMapObjectContent {
         root.orientation = simd_quatf(angle: rotation, axis: SIMD3<Float>(0, 1, 0))
         root.addChild(model)
         return root
+    }
+
+    static func makeWhite(_ entity: Entity) {
+        if let modelEntity = entity as? ModelEntity,
+           var model = modelEntity.model {
+            model.materials = model.materials.map { _ in
+                SimpleMaterial(color: .white, isMetallic: false)
+            }
+            modelEntity.model = model
+        }
+        for child in entity.children {
+            makeWhite(child)
+        }
     }
 
     static func animation(

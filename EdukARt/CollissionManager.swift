@@ -297,24 +297,20 @@ final class CollisionManager {
                         object
                 )
 
+            let boxSize = object.type.blockingBoxSize
             let minimumDistance =
                 robotRadius
-                +
-                blockingRadius
-                +
-                additionalSafetyMargin
+                + (boxSize == nil ? blockingRadius : 0)
+                + additionalSafetyMargin
 
-            let currentDistance =
-                simd_distance(
-                    currentPosition,
-                    obstaclePosition
-                )
-
-            let predictedDistance =
-                simd_distance(
-                    predictedPosition,
-                    obstaclePosition
-                )
+            let currentDistance = blockingDistance(
+                from: currentPosition, to: obstaclePosition,
+                boxSize: boxSize, rotation: object.rotation + object.type.blockingBoxRotationOffset
+            )
+            let predictedDistance = blockingDistance(
+                from: predictedPosition, to: obstaclePosition,
+                boxSize: boxSize, rotation: object.rotation
+            )
 
 
             if predictedDistance < minimumDistance,
@@ -328,6 +324,24 @@ final class CollisionManager {
         return nil
     }
 
+
+    private func blockingDistance(
+        from point: SIMD2<Float>,
+        to center: SIMD2<Float>,
+        boxSize: SIMD2<Float>?,
+        rotation: Float
+    ) -> Float {
+        let delta = point - center
+        guard let boxSize else { return simd_length(delta) }
+
+        let cosine = cos(rotation)
+        let sine = sin(rotation)
+        let localX = delta.x * cosine - delta.y * sine
+        let localZ = delta.x * sine + delta.y * cosine
+        let outsideX = max(abs(localX) - boxSize.x / 2, 0)
+        let outsideZ = max(abs(localZ) - boxSize.y / 2, 0)
+        return simd_length(SIMD2<Float>(outsideX, outsideZ))
+    }
 
     private func predictedPosition(
         from pose:

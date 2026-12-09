@@ -317,6 +317,7 @@ final class AREggRenderer {
                         eggModelName
                 )
 
+            ARMapObjectContent.makeWhite(model)
 
             normalizeEggSize(
                 model

@@ -41,6 +41,8 @@ struct GameMap:
     // These are NOT the raw finger input points.
     var trackPoints:
         [StoredTrackPoint]
+
+    var rawTrackPoints: [StoredTrackPoint]
     
     
 
@@ -53,6 +55,7 @@ struct GameMap:
         referenceTagID: Int,
         aprilTags: [StoredAprilTag],
         trackPoints: [StoredTrackPoint] = [],
+        rawTrackPoints: [StoredTrackPoint] = [],
         mapObjects: [PlacedMapObject] = []
     ) {
 
@@ -73,6 +76,8 @@ struct GameMap:
 
         self.trackPoints =
             trackPoints
+
+        self.rawTrackPoints = rawTrackPoints
         
         self.mapObjects =
                 mapObjects
@@ -91,6 +96,7 @@ struct GameMap:
         case referenceTagID
         case aprilTags
         case trackPoints
+        case rawTrackPoints
         case mapObjects
     }
 
@@ -151,6 +157,10 @@ struct GameMap:
                     .trackPoints
             )
             ?? []
+
+        rawTrackPoints = try container.decode(
+            [StoredTrackPoint].self, forKey: .rawTrackPoints
+        )
 
         mapObjects =
             try container.decodeIfPresent(
@@ -367,16 +377,16 @@ enum MapObjectType:
         switch self {
 
         case .eggCup:
-            return 0.10 // ToDo: size
+            return 0.138 // Another 15% larger
 
         case .eggs:
             return 0.10 // ToDo: size
 
         case .shit:
-            return 0.12 // ToDo: size
+            return 0.07776 // Another 10% smaller
 
         case .itembox:
-            return 0.12 // ToDo: size
+            return 0.108 // 10% smaller
 
         case .oil:
             return 0.18 // ToDo: size
@@ -388,7 +398,7 @@ enum MapObjectType:
             return nil
 
         case .tree:
-            return 0.10 // ToDo: size
+            return 0.09 // 10% smaller
 
         case .treeTrigger:
             return 0.18 // ToDo: size
@@ -407,16 +417,25 @@ enum MapObjectType:
             return 0.07 // ToDo: size
 
         case .rock:
-            return 0.15 // ToDo: size
+            return 0.15 // Broad-phase radius; precise collision uses blockingBoxSize.
 
         case .tree:
-            return 0.10 // ToDo: size
+            return 0.09 // 10% smaller
 
         default:
             return nil
         }
     }
 
+
+    // Adjust these two dimensions after inspecting the stone on device.
+    var blockingBoxSize: SIMD2<Float>? {
+        self == .rock ? SIMD2<Float>(0.42, 0.18) : nil
+    }
+
+    var blockingBoxRotationOffset: Float {
+        self == .rock ? -.pi / 4 : 0
+    }
 
     var arModelScale: Float {
 

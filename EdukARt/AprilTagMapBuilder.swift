@@ -458,7 +458,9 @@ final class AprilTagMapBuilder: ObservableObject {
                 referenceTagID,
 
             aprilTags:
-                storedTags
+                storedTags,
+
+            rawTrackPoints: []
         )
     }
 

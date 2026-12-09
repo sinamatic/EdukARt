@@ -73,6 +73,10 @@ struct MapCanvasView: View {
 
     var allowsObjectPlacement:
         Bool = false
+    var selectedRawPointIndex: Int?
+    var selectedMapObjectID: UUID?
+    var onSelectRawPoint: ((Int) -> Void)?
+    var onSelectMapObject: ((UUID) -> Void)?
 
     var backgroundColor:
         Color = .black.opacity(0.35)
@@ -301,12 +305,12 @@ struct MapCanvasView: View {
 
         ZStack {
 
-            rawTrackLayer(
+            finalTrackLayer(
                 layout:
                     layout
             )
 
-            finalTrackLayer(
+            rawTrackLayer(
                 layout:
                     layout
             )
@@ -341,14 +345,23 @@ struct MapCanvasView: View {
         layout: MapCanvasLayout
     ) -> some View {
 
-        ForEach(Array(data.rawTrackPoints.enumerated()), id: \.offset) { _, point in
+        ForEach(Array(data.rawTrackPoints.enumerated()), id: \.offset) { index, point in
             Circle()
                 .fill(Color("BrandGreen"))
                 .frame(width: 8, height: 8)
+                .padding(8)
+                .overlay {
+                    Circle().stroke(
+                        selectedRawPointIndex == index ? Color("BrandGreen") : .clear,
+                        lineWidth: 3
+                    )
+                }
                 .position(layout.mapToScreen(point))
+                .onTapGesture { onSelectRawPoint?(index) }
+                .allowsHitTesting(onSelectRawPoint != nil)
         }
 
-        if data.rawTrackPoints.count >= 3 {
+        if data.rawTrackPoints.count >= 3 && data.trackPoints.isEmpty {
 
             Path { path in
 
@@ -638,6 +651,11 @@ struct MapCanvasView: View {
                 layout:
                     layout
             )
+            .overlay {
+                RoundedRectangle(cornerRadius: 8)
+                    .stroke(selectedMapObjectID == object.id ? Color("BrandGreen") : .clear,
+                            lineWidth: 3)
+            }
             .position(
                 layout.mapToScreen(
                     x:
@@ -646,6 +664,10 @@ struct MapCanvasView: View {
                         object.z
                 )
             )
+            .onLongPressGesture(minimumDuration: 0.4) {
+                onSelectMapObject?(object.id)
+            }
+            .allowsHitTesting(onSelectMapObject != nil)
         }
     }
 

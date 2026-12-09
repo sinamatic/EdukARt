@@ -119,6 +119,39 @@ final class Course: ObservableObject {
     func undoLastRawPoint() {
         guard !rawPoints.isEmpty else { return }
         rawPoints.removeLast()
+        if !trackPoints.isEmpty { finishDrawing() }
+    }
+
+    func moveRawPoint(at index: Int, to point: SIMD2<Float>) {
+        guard rawPoints.indices.contains(index) else { return }
+        rawPoints[index] = point
+        finishDrawing()
+    }
+
+    func removeRawPoint(at index: Int) {
+        guard rawPoints.indices.contains(index) else { return }
+        rawPoints.remove(at: index)
+        finishDrawing()
+    }
+
+    func nearestTrackPoint(to point: SIMD2<Float>) -> SIMD2<Float>? {
+        guard trackPoints.count >= 2 else { return nil }
+        var nearest = trackPoints[0]
+        var bestDistance = Float.greatestFiniteMagnitude
+        for index in 0..<(trackPoints.count - 1) {
+            let start = trackPoints[index]
+            let segment = trackPoints[index + 1] - start
+            let lengthSquared = simd_length_squared(segment)
+            guard lengthSquared > 0.000001 else { continue }
+            let fraction = max(0, min(1, simd_dot(point - start, segment) / lengthSquared))
+            let candidate = start + segment * fraction
+            let distance = simd_length_squared(candidate - point)
+            if distance < bestDistance {
+                nearest = candidate
+                bestDistance = distance
+            }
+        }
+        return nearest
     }
 
     // MARK: - Finish Drawing
@@ -127,8 +160,6 @@ final class Course: ObservableObject {
 
         guard rawPoints.count >= 2
         else {
-
-            rawPoints.removeAll()
             trackPoints.removeAll()
 
             return
@@ -188,10 +219,7 @@ final class Course: ObservableObject {
                     resamplingDistance
             )
 
-        // Raw finger input is no longer required
-        // after the final track has been created.
-        rawPoints.removeAll()
-        
+        // Keep the editable input points alongside the finished track.
     }
 
 
@@ -556,12 +584,16 @@ final class Course: ObservableObject {
         }
     }
 
+    func storedRawPoints() -> [StoredTrackPoint] {
+        rawPoints.map { StoredTrackPoint(x: $0.x, z: $0.y) }
+    }
+
 
     func load(
-        storedTrackPoints: [StoredTrackPoint]
+        storedTrackPoints: [StoredTrackPoint],
+        rawTrackPoints: [StoredTrackPoint]
     ) {
-
-        rawPoints.removeAll()
+        rawPoints = rawTrackPoints.map { SIMD2<Float>($0.x, $0.z) }
 
         trackPoints =
             storedTrackPoints.map { point in

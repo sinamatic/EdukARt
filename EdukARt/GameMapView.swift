@@ -26,6 +26,10 @@ struct GameMapView: View {
     var allowsCourseDrawing:
         Bool = false
     var showsRawTrackPoints: Bool = false
+    var selectedRawPointIndex: Int?
+    var selectedMapObjectID: UUID?
+    var onSelectRawPoint: ((Int) -> Void)?
+    var onSelectMapObject: ((UUID) -> Void)?
 
     @Binding var mapObjects:
         [PlacedMapObject]
@@ -77,6 +81,10 @@ struct GameMapView: View {
 
             allowsObjectPlacement:
                 allowsObjectPlacement,
+            selectedRawPointIndex: selectedRawPointIndex,
+            selectedMapObjectID: selectedMapObjectID,
+            onSelectRawPoint: onSelectRawPoint,
+            onSelectMapObject: onSelectMapObject,
 
             backgroundColor:
                 backgroundColor,
@@ -93,9 +101,8 @@ struct GameMapView: View {
             onFinishDrawing:
                 finishDrawing,
 
-            onAddObject: { type, point in
-                addObject(type: type, point: point)
-            }
+            onAddObject:
+                addObject
         )
     }
 
@@ -192,8 +199,7 @@ struct GameMapView: View {
 
     func addObject(
         type: MapObjectType,
-        point: SIMD2<Float>,
-        placeTreeAtPoint: Bool = false
+        point: SIMD2<Float>
     ) {
 
         guard allowsObjectPlacement
@@ -204,38 +210,22 @@ struct GameMapView: View {
 
         if type == .tree {
 
-            let placement: (
-                trigger: SIMD2<Float>,
-                tree: SIMD2<Float>,
-                rotation: Float
-            )
-            if placeTreeAtPoint {
-                let trigger = trackPoint(
-                    atDistance: max(
-                        0,
-                        (projectedTrackPoint(nearest: point)?.distanceAlongTrack ?? 0)
-                            - treeSpawnOffset
-                    )
-                ) ?? point
-                placement = (
-                    trigger: trigger,
-                    tree: point,
-                    rotation: quantizedTreeRotation(from: trigger, to: point)
+            let treePlacement =
+                treePlacement(
+                    for:
+                        point
                 )
-            } else {
-                placement = treePlacement(for: point)
-            }
 
             let trigger =
                 PlacedMapObject(
                     type:
                         .treeTrigger,
                     x:
-                        placement.trigger.x,
+                        treePlacement.trigger.x,
                     z:
-                        placement.trigger.y,
+                        treePlacement.trigger.y,
                     rotation:
-                        placement.rotation
+                        treePlacement.rotation
                 )
 
             let tree =
@@ -243,11 +233,11 @@ struct GameMapView: View {
                     type:
                         .tree,
                     x:
-                        placement.tree.x,
+                        treePlacement.tree.x,
                     z:
-                        placement.tree.y,
+                        treePlacement.tree.y,
                     rotation:
-                        placement.rotation
+                        treePlacement.rotation
                 )
 
             mapObjects.append(
@@ -776,7 +766,8 @@ struct StoredGameMapView: View {
 
         course.load(
             storedTrackPoints:
-                map.trackPoints
+                map.trackPoints,
+            rawTrackPoints: map.rawTrackPoints
         )
 
         mapObjects =
