@@ -765,7 +765,7 @@ struct CreateMapView: View {
             if creationStep == .drawRoad {
                 Button("Delete", role: .destructive) {
                     if let index = selectedRoadPointIndex {
-                        course.removeRawPoint(at: index)
+                        guard course.removeRawPoint(at: index) else { return }
                     }
                     clearEditSelection()
                 }
@@ -835,7 +835,7 @@ struct CreateMapView: View {
         guard let point = tappedPoint else { return isMovingSelection }
         if isMovingSelection {
             if let index = selectedRoadPointIndex {
-                course.moveRawPoint(at: index, to: point)
+                guard course.moveRawPoint(at: index, to: point) else { return true }
             } else if let id = selectedMapObjectID,
                       let index = placedMapObjects.firstIndex(where: { $0.id == id }) {
                 let destination = placedMapObjects[index].type == .treeTrigger

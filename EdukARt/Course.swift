@@ -74,14 +74,14 @@ final class Course: ObservableObject {
 
     func addDrawingPoint(_ point: SIMD2<Float>) {
         if rawPoints.isEmpty { beginDrawing() }
-        addRawPoint(x: point.x, z: point.y)
+        _ = addRawPoint(x: point.x, z: point.y)
     }
 
 
     func addRawPoint(
         x: Float,
         z: Float
-    ) {
+    ) -> Bool {
 
         let newPoint =
             SIMD2<Float>(
@@ -100,7 +100,7 @@ final class Course: ObservableObject {
             )
             recentlyAddedPointIndices.append(0)
 
-            return
+            return true
         }
 
 
@@ -115,14 +115,17 @@ final class Course: ObservableObject {
         guard distance
                 >= minimumInputDistance
         else {
-            return
+            return false
         }
+
+        guard isValidRawPath(rawPoints + [newPoint]) else { return false }
 
 
         rawPoints.append(
             newPoint
         )
         recentlyAddedPointIndices.append(rawPoints.count - 1)
+        return true
     }
 
     func addOrInsertRawPoint(_ point: SIMD2<Float>) -> Bool {
@@ -140,7 +143,9 @@ final class Course: ObservableObject {
                 let fraction = simd_dot(point - start, segment) / lengthSquared
                 guard fraction > 0.05 && fraction < 0.95 else { continue }
                 let distance = simd_distance(point, start + segment * fraction)
-                if distance < nearestDistance {
+                var candidate = rawPoints
+                candidate.insert(point, at: index + 1)
+                if distance < nearestDistance && isValidRawPath(candidate) {
                     nearestDistance = distance
                     insertionIndex = index + 1
                 }
@@ -154,7 +159,7 @@ final class Course: ObservableObject {
             rawPoints.insert(point, at: insertionIndex)
             recentlyAddedPointIndices.append(insertionIndex)
         } else {
-            addRawPoint(x: point.x, z: point.y)
+            return addRawPoint(x: point.x, z: point.y)
         }
         return true
     }
@@ -170,18 +175,26 @@ final class Course: ObservableObject {
         if !trackPoints.isEmpty { finishDrawing() }
     }
 
-    func moveRawPoint(at index: Int, to point: SIMD2<Float>) {
-        guard rawPoints.indices.contains(index) else { return }
+    func moveRawPoint(at index: Int, to point: SIMD2<Float>) -> Bool {
+        guard rawPoints.indices.contains(index) else { return false }
+        var candidate = rawPoints
+        candidate[index] = point
+        guard isValidRawPath(candidate) else { return false }
         recentlyAddedPointIndices.removeAll()
         rawPoints[index] = point
         finishDrawing()
+        return true
     }
 
-    func removeRawPoint(at index: Int) {
-        guard rawPoints.indices.contains(index) else { return }
+    func removeRawPoint(at index: Int) -> Bool {
+        guard rawPoints.indices.contains(index) else { return false }
+        var candidate = rawPoints
+        candidate.remove(at: index)
+        guard isValidRawPath(candidate) else { return false }
         recentlyAddedPointIndices.removeAll()
         rawPoints.remove(at: index)
         finishDrawing()
+        return true
     }
 
     func nearestTrackPoint(to point: SIMD2<Float>) -> SIMD2<Float>? {
@@ -204,17 +217,90 @@ final class Course: ObservableObject {
         return nearest
     }
 
+    private func isValidRawPath(_ points: [SIMD2<Float>]) -> Bool {
+        guard !pathCrossesItself(points), !pathHasCloseSections(points) else { return false }
+        guard points.count >= 3 else { return true }
+
+        for index in 1..<(points.count - 1) {
+            let incoming = points[index] - points[index - 1]
+            let outgoing = points[index + 1] - points[index]
+            let shorterLength = min(simd_length(incoming), simd_length(outgoing))
+            guard shorterLength > minimumInputDistance else { return false }
+            let turn = atan2(abs(cross(incoming, outgoing)), simd_dot(incoming, outgoing))
+            if turn >= .pi - 0.01 || TrackRules.roadHalfWidth * tan(turn / 2) > shorterLength * 0.8 {
+                return false
+            }
+        }
+        return true
+    }
+
+    private func pathCrossesItself(_ points: [SIMD2<Float>]) -> Bool {
+        guard points.count >= 4 else { return false }
+        for first in 0..<(points.count - 3) {
+            for second in (first + 2)..<(points.count - 1) {
+                let a = points[first]
+                let b = points[first + 1]
+                let c = points[second]
+                let d = points[second + 1]
+                let abC = cross(b - a, c - a)
+                let abD = cross(b - a, d - a)
+                let cdA = cross(d - c, a - c)
+                let cdB = cross(d - c, b - c)
+                let epsilon: Float = 0.00001
+                if ((abC > epsilon && abD < -epsilon) || (abC < -epsilon && abD > epsilon))
+                    && ((cdA > epsilon && cdB < -epsilon) || (cdA < -epsilon && cdB > epsilon)) {
+                    return true
+                }
+                if abs(abC) <= epsilon && simd_dot(c - a, c - b) <= epsilon { return true }
+                if abs(abD) <= epsilon && simd_dot(d - a, d - b) <= epsilon { return true }
+                if abs(cdA) <= epsilon && simd_dot(a - c, a - d) <= epsilon { return true }
+                if abs(cdB) <= epsilon && simd_dot(b - c, b - d) <= epsilon { return true }
+            }
+        }
+        return false
+    }
+
+    private func pathHasCloseSections(_ points: [SIMD2<Float>]) -> Bool {
+        guard points.count >= 4 else { return false }
+        var distanceAlongPath: [Float] = [0]
+        for index in 1..<points.count {
+            distanceAlongPath.append(
+                distanceAlongPath[index - 1] + simd_distance(points[index - 1], points[index])
+            )
+        }
+        for first in 0..<(points.count - 3) {
+            for second in (first + 2)..<(points.count - 1) {
+                // Nearby segments of one smooth bend naturally sit close together.
+                guard distanceAlongPath[second] - distanceAlongPath[first + 1]
+                    >= TrackRules.roadWidth * 2 else { continue }
+                let a = points[first]
+                let b = points[first + 1]
+                let c = points[second]
+                let d = points[second + 1]
+                let separation = min(
+                    perpendicularDistance(point: a, lineStart: c, lineEnd: d),
+                    perpendicularDistance(point: b, lineStart: c, lineEnd: d),
+                    perpendicularDistance(point: c, lineStart: a, lineEnd: b),
+                    perpendicularDistance(point: d, lineStart: a, lineEnd: b)
+                )
+                if separation < TrackRules.roadWidth { return true }
+            }
+        }
+        return false
+    }
+
+    private func cross(_ a: SIMD2<Float>, _ b: SIMD2<Float>) -> Float {
+        a.x * b.y - a.y * b.x
+    }
+
     // MARK: - Finish Drawing
 
     func finishDrawing() {
+        trackPoints = previewTrackPoints()
+    }
 
-        guard rawPoints.count >= 2
-        else {
-            trackPoints.removeAll()
-
-            return
-        }
-
+    func previewTrackPoints() -> [SIMD2<Float>] {
+        guard rawPoints.count >= 2 else { return [] }
 
         // --------------------------------------------------
         // 1. Raw finger points
@@ -260,16 +346,9 @@ final class Course: ObservableObject {
         // 4. Resample by physical distance
         // --------------------------------------------------
 
-        trackPoints =
-            resample(
-                points:
-                    smoothed,
-
-                spacing:
-                    resamplingDistance
-            )
-
-        // Keep the editable input points alongside the finished track.
+        let finishedPath = pathCrossesItself(smoothed) || pathHasCloseSections(smoothed)
+            ? raw : smoothed
+        return resample(points: finishedPath, spacing: resamplingDistance)
     }
 
 

@@ -15,9 +15,8 @@
 //      ↓
 //  Render continuous white road boundaries and start/finish markers.
 //
-//  The road and its markings use mitered ribbon geometry.
-//  This avoids distorted or overlapping inner/outer
-//  boundaries in curves.
+//  Left and right road points are generated from the stored
+//  raw points, smoothed separately and connected as ribbons.
 //
 
 import RealityKit
@@ -249,6 +248,7 @@ final class ARTrackRenderer {
 
     func render(
         trackPoints: [StoredTrackPoint],
+        rawTrackPoints: [StoredTrackPoint] = [],
         aprilTags: [StoredAprilTag] = [],
         parent: Entity
     ) {
@@ -314,11 +314,12 @@ final class ARTrackRenderer {
         // 3. Road boundaries
         // --------------------------------------------------
 
+        let edgeSource = rawTrackPoints.count >= 2
+            ? rawTrackPoints.map { SIMD3<Float>($0.x, floorOffset, $0.z) }
+            : rawPath
         renderRoadEdges(
-            path:
-                path,
-            parent:
-                trackRoot
+            path: edgeSource,
+            parent: trackRoot
         )
 
 
@@ -433,26 +434,12 @@ final class ARTrackRenderer {
         parent: Entity
     ) {
 
-        let leftPath =
-            createOffsetPath(
-                from:
-                    path,
-                distance:
-                    roadHalfWidth,
-                verticalOffset:
-                    lineOffset * 2
-            )
-
-
-        let rightPath =
-            createOffsetPath(
-                from:
-                    path,
-                distance:
-                    -roadHalfWidth,
-                verticalOffset:
-                    lineOffset * 2
-            )
+        let leftPath = preparePath(smoothOffsetPath(createOffsetPath(
+            from: path, distance: roadHalfWidth, verticalOffset: lineOffset * 2
+        )))
+        let rightPath = preparePath(smoothOffsetPath(createOffsetPath(
+            from: path, distance: -roadHalfWidth, verticalOffset: lineOffset * 2
+        )))
 
 
         renderRoadEdge(
@@ -511,10 +498,7 @@ final class ARTrackRenderer {
     // MARK: - Offset Path
     // ======================================================
 
-    /// Creates a parallel path using miter joins.
-    ///
-    /// This is the important difference from simply
-    /// adding `sideVector * distance` to every point.
+    /// Places a point on each side of every raw point at 90° to the local direction.
     private func createOffsetPath(
         from path: [SIMD3<Float>],
         distance: Float,
@@ -531,21 +515,19 @@ final class ARTrackRenderer {
 
 
         for index in path.indices {
+            let normal: SIMD3<Float>
+            if index == 0 {
+                normal = sideVector(from: path[0], to: path[1])
+            } else if index == path.count - 1 {
+                normal = sideVector(from: path[index - 1], to: path[index])
+            } else {
+                let incoming = sideVector(from: path[index - 1], to: path[index])
+                let outgoing = sideVector(from: path[index], to: path[index + 1])
+                let sum = incoming + outgoing
+                normal = simd_length(sum) > 0.0001 ? simd_normalize(sum) : outgoing
+            }
 
-            let offset =
-                miterOffset(
-                    at:
-                        index,
-                    points:
-                        path,
-                    distance:
-                        distance
-                )
-
-
-            var point =
-                path[index]
-                + offset
+            var point = path[index] + normal * distance
 
 
             point.y +=
@@ -561,6 +543,22 @@ final class ARTrackRenderer {
         return result
     }
 
+    private func smoothOffsetPath(_ path: [SIMD3<Float>]) -> [SIMD3<Float>] {
+        guard path.count >= 3 else { return path }
+        var result = path
+        for _ in 0..<2 {
+            var next = [result[0]]
+            for index in 0..<(result.count - 1) {
+                let a = result[index]
+                let b = result[index + 1]
+                next.append(a * 0.75 + b * 0.25)
+                next.append(a * 0.25 + b * 0.75)
+            }
+            next.append(result[result.count - 1])
+            result = next
+        }
+        return result
+    }
 
     // ======================================================
     // MARK: - Miter Offset

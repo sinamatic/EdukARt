@@ -1127,6 +1127,7 @@ struct CameraARView: UIViewRepresentable {
         private var roadTapBottomInset: CGFloat = 0
         private var previewPoints: [SIMD2<Float>] = []
         private var renderedTrackPoints: [SIMD2<Float>] = []
+        private var renderedRawTrackPoints: [SIMD2<Float>] = []
         var selectedRoadPointIndex: Int?
         private var previewSelectedRoadPointIndex: Int?
         private var previewIsMovingSelection = false
@@ -1505,17 +1506,19 @@ struct CameraARView: UIViewRepresentable {
 
         func syncRoadPreview(force: Bool = false) {
             guard let course = roadCourse, let mapRoot else { return }
-            let roadPoints = isRoadCaptureActive ? course.rawPoints : course.trackPoints
-            if force || roadPoints != renderedTrackPoints {
+            let roadPoints = isRoadCaptureActive ? course.previewTrackPoints() : course.trackPoints
+            if force || roadPoints != renderedTrackPoints || course.rawPoints != renderedRawTrackPoints {
                 if roadPoints.count >= 2 {
                     trackRenderer.render(
                         trackPoints: roadPoints.map { StoredTrackPoint(x: $0.x, z: $0.y) },
+                        rawTrackPoints: course.storedRawPoints(),
                         parent: mapRoot
                     )
                 } else {
                     mapRoot.findEntity(named: "ARTrack")?.removeFromParent()
                 }
                 renderedTrackPoints = roadPoints
+                renderedRawTrackPoints = course.rawPoints
             }
 
             let points = isRoadCaptureActive ? course.rawPoints : []
@@ -2753,6 +2756,8 @@ struct CameraARView: UIViewRepresentable {
             trackRenderer.render(
                 trackPoints:
                     roadCourse?.storedTrackPoints() ?? gameMap.trackPoints,
+                rawTrackPoints:
+                    roadCourse?.storedRawPoints() ?? gameMap.rawTrackPoints,
 
                 aprilTags:
                     gameMap.aprilTags,
@@ -2764,6 +2769,8 @@ struct CameraARView: UIViewRepresentable {
             hasRenderedTrack =
                 true
             renderedTrackPoints = roadCourse?.trackPoints ?? []
+            renderedRawTrackPoints = roadCourse?.rawPoints
+                ?? gameMap.rawTrackPoints.map { SIMD2<Float>($0.x, $0.z) }
         }
 
 
