@@ -2135,7 +2135,7 @@ final class GameController:
     }
 
 
-    private static func generateCoins(
+    static func generateCoins(
         from trackPoints:
             [StoredTrackPoint]
     ) -> [GameCoin] {

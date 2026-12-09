@@ -558,6 +558,10 @@ struct CameraARView: UIViewRepresentable {
     let roadCourse: Course?
     let isRoadCaptureActive: Bool
     let roadTapBottomInset: CGFloat
+    let creationMapObjects: [PlacedMapObject]?
+    let creationCoins: [GameCoin]?
+    let selectedPlacementType: MapObjectType?
+    let onPlaceMapObject: (SIMD2<Float>) -> Void
 
     init(
         eduardModelStore: EduardModelStore,
@@ -575,7 +579,11 @@ struct CameraARView: UIViewRepresentable {
         onRobotPoseLost: @escaping () -> Void = {},
         roadCourse: Course? = nil,
         isRoadCaptureActive: Bool = false,
-        roadTapBottomInset: CGFloat = 0
+        roadTapBottomInset: CGFloat = 0,
+        creationMapObjects: [PlacedMapObject]? = nil,
+        creationCoins: [GameCoin]? = nil,
+        selectedPlacementType: MapObjectType? = nil,
+        onPlaceMapObject: @escaping (SIMD2<Float>) -> Void = { _ in }
     ) {
 
         self.eduardModelStore =
@@ -617,6 +625,10 @@ struct CameraARView: UIViewRepresentable {
         self.roadCourse = roadCourse
         self.isRoadCaptureActive = isRoadCaptureActive
         self.roadTapBottomInset = roadTapBottomInset
+        self.creationMapObjects = creationMapObjects
+        self.creationCoins = creationCoins
+        self.selectedPlacementType = selectedPlacementType
+        self.onPlaceMapObject = onPlaceMapObject
     }
 
     // MARK: - Coordinator
@@ -866,6 +878,12 @@ struct CameraARView: UIViewRepresentable {
             bottomInset: roadTapBottomInset
         )
         context.coordinator.syncRoadPreview()
+        context.coordinator.configureObjectPlacement(
+            isActive: creationMapObjects != nil,
+            selectedType: selectedPlacementType,
+            bottomInset: roadTapBottomInset,
+            onPlace: onPlaceMapObject
+        )
 
         if context.coordinator.lastLocalizationResetID
             != localizationResetID {
@@ -918,15 +936,13 @@ struct CameraARView: UIViewRepresentable {
                 .clearRuntimeGameARContent()
         }
 
-        context.coordinator
-            .updateRuntimeMapObjects(
-                gameController
-                    .activeMapObjects,
-
-                revealedTreeIDs:
-                    gameController
-                        .revealedTreeIDs
-            )
+        let visibleObjects = creationMapObjects ?? gameController.activeMapObjects
+        context.coordinator.updateRuntimeMapObjects(
+            visibleObjects,
+            revealedTreeIDs: creationMapObjects == nil
+                ? gameController.revealedTreeIDs
+                : Set(visibleObjects.filter { $0.type == .tree }.map(\.id))
+        )
 
         context.coordinator
             .updateShitDots(
@@ -936,8 +952,7 @@ struct CameraARView: UIViewRepresentable {
 
         context.coordinator
             .updateCoins(
-                gameController
-                    .coins
+                creationCoins ?? gameController.coins
             )
 
         context.coordinator
@@ -1060,6 +1075,10 @@ struct CameraARView: UIViewRepresentable {
         private var previewPointCount = 0
         private var placementPoint: SIMD2<Float>?
         private var firstRoadPointAngle: Float = 0
+        private var selectedPlacementType: MapObjectType?
+        private var onPlaceMapObject: (SIMD2<Float>) -> Void = { _ in }
+        private var objectPlacementPreview: Entity?
+        private var previewObjectType: MapObjectType?
         private var hasRenderedFinishedCourse = false
         var hasRenderedTrack =
             false
@@ -1090,8 +1109,7 @@ struct CameraARView: UIViewRepresentable {
         var mapObjectEntities:
             [UUID: Entity] = [:]
 
-        private let showsCollisionDebugCircles =
-            false // ToDo Debug Collissions
+        private var showsCollisionDebugCircles = false
 
         private var collisionDebugCircleEntities:
             [String: Entity] = [:]
@@ -1268,13 +1286,40 @@ struct CameraARView: UIViewRepresentable {
             }
         }
 
+        func configureObjectPlacement(
+            isActive: Bool,
+            selectedType: MapObjectType?,
+            bottomInset: CGFloat,
+            onPlace: @escaping (SIMD2<Float>) -> Void
+        ) {
+            if previewObjectType != selectedType {
+                objectPlacementPreview?.removeFromParent()
+                objectPlacementPreview = nil
+                previewObjectType = nil
+            }
+            selectedPlacementType = selectedType
+            roadTapBottomInset = bottomInset
+            onPlaceMapObject = onPlace
+            showsCollisionDebugCircles = isActive
+            if selectedType == nil {
+                objectPlacementPreview?.removeFromParent()
+                objectPlacementPreview = nil
+            }
+        }
+
         @objc func handleRoadTap(_ recognizer: UITapGestureRecognizer) {
-            guard recognizer.state == .ended, isRoadCaptureActive,
+            guard recognizer.state == .ended,
+                  isRoadCaptureActive || selectedPlacementType != nil,
                   let arView,
                   recognizer.location(in: arView).y < arView.bounds.height - roadTapBottomInset
             else { return }
             updateRoadPlacementPoint()
-            guard let course = roadCourse, let point = placementPoint else { return }
+            guard let point = placementPoint else { return }
+            if selectedPlacementType != nil {
+                onPlaceMapObject(point)
+                return
+            }
+            guard let course = roadCourse else { return }
             if let last = course.rawPoints.last, simd_distance(last, point) < 0.05 {
                 return
             }
@@ -1294,13 +1339,43 @@ struct CameraARView: UIViewRepresentable {
 
         private func updateRoadPlacementPoint() {
             placementPoint = roadPlacementPoint()
-            if let mapRoot {
-                trackRenderer.updatePlacementPoint(placementPoint, parent: mapRoot)
+            guard let mapRoot else { return }
+            trackRenderer.updatePlacementPoint(
+                isRoadCaptureActive ? placementPoint : nil, parent: mapRoot
+            )
+            guard let type = selectedPlacementType, let point = placementPoint else {
+                objectPlacementPreview?.isEnabled = false
+                return
             }
+            if objectPlacementPreview == nil {
+                do {
+                    let object = PlacedMapObject(type: type, x: 0, z: 0)
+                    objectPlacementPreview = try ARMapObjectContent.makeEntity(for: object)
+                    if let objectPlacementPreview {
+                        if type != .tree, let radius = type.triggerRadius {
+                            let circle = makeCollisionDebugCircle(radius: radius)
+                            circle.position.y = 0.006
+                            objectPlacementPreview.addChild(circle)
+                        }
+                        if let radius = type.blockingRadius {
+                            let circle = makeCollisionDebugCircle(radius: radius)
+                            circle.position.y = 0.010
+                            objectPlacementPreview.addChild(circle)
+                        }
+                        mapRoot.addChild(objectPlacementPreview)
+                        previewObjectType = type
+                    }
+                } catch {
+                    print("# AR ITEM PREVIEW LOAD FAILED | \(error)")
+                }
+            }
+            objectPlacementPreview?.position = SIMD3<Float>(point.x, 0, point.y)
+            objectPlacementPreview?.isEnabled = true
         }
 
         private func roadPlacementPoint() -> SIMD2<Float>? {
-            guard isRoadCaptureActive, let arView, let mapAnchor,
+            guard isRoadCaptureActive || selectedPlacementType != nil,
+                  let arView, let mapAnchor,
                   let frame = arView.session.currentFrame else { return nil }
             guard case .normal = frame.camera.trackingState else { return nil }
 
@@ -1378,7 +1453,7 @@ struct CameraARView: UIViewRepresentable {
             // --------------------------------------------------
 
             frameCounter += 1
-            if isRoadCaptureActive && frameCounter % 3 == 0 {
+            if (isRoadCaptureActive || selectedPlacementType != nil) && frameCounter % 3 == 0 {
                 DispatchQueue.main.async {
                     self.updateRoadPlacementPoint()
                 }
@@ -3046,16 +3121,8 @@ struct CameraARView: UIViewRepresentable {
                         radius
                 )
 
-            let material =
-                SimpleMaterial(
-                    color:
-                        UIColor.magenta.withAlphaComponent(
-                            0.42
-                        ),
-
-                    isMetallic:
-                        false
-                )
+            var material = UnlitMaterial(color: .red)
+            material.blending = .transparent(opacity: .init(floatLiteral: 0.5))
 
             return ModelEntity(
                 mesh:

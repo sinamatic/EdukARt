@@ -62,6 +62,8 @@ struct CreateMapView: View {
         )
     
     @State private var placedMapObjects: [PlacedMapObject] = []
+    @State private var selectedMapObjectType: MapObjectType?
+    @State private var previewCoins: [GameCoin] = []
     
     // AprilTag geometry is frozen when Step 1 is completed.
     // Steps 2 and 3 no longer depend on live measurements.
@@ -100,7 +102,7 @@ struct CreateMapView: View {
     }
 
     private var showsCamera: Bool {
-        creationStep != .itemsObstacles && showNameDialog == false
+        showNameDialog == false
     }
 
     private var isEditingExistingMap: Bool {
@@ -120,7 +122,7 @@ struct CreateMapView: View {
 
         case .drawRoad:
 
-            return true
+            return course.rawPoints.count >= 2 || course.trackPoints.count >= 2
 
 
         case .itemsObstacles:
@@ -131,13 +133,13 @@ struct CreateMapView: View {
 
     var body: some View {
         GeometryReader { geometry in
-            let mapSize = creationStep == .drawRoad
+            let mapSize = creationStep != .createMap
                 ? min(144, geometry.size.width * 0.38)
                 : geometry.size.width
-            let mapCenterX = creationStep == .drawRoad
+            let mapCenterX = creationStep != .createMap
                 ? geometry.size.width - mapSize / 2 - 20
                 : geometry.size.width / 2
-            let mapCenterY = creationStep == .drawRoad
+            let mapCenterY = creationStep != .createMap
                 ? 160 + mapSize / 2
                 : geometry.size.height / 2
             let mapLeftX = mapCenterX - mapSize / 2
@@ -155,7 +157,7 @@ struct CreateMapView: View {
                     Color.black.opacity(0.5)
                 }
                 .allowsHitTesting(false)
-                .opacity(creationStep == .drawRoad ? 0 : 1)
+                .opacity(creationStep == .createMap ? 1 : 0)
 
                 if creationStep == .createMap {
 
@@ -275,7 +277,7 @@ struct CreateMapView: View {
                     mapLeftX: mapLeftX,
                     mapRightX: mapRightX,
                     mapTopY: mapTopY,
-                    mapCenterY: creationStep == .drawRoad ? geometry.size.height / 2 : mapCenterY,
+                    mapCenterY: creationStep == .createMap ? mapCenterY : geometry.size.height / 2,
                     screenWidth: geometry.size.width,
                     screenHeight: geometry.size.height
                 )
@@ -361,6 +363,7 @@ struct CreateMapView: View {
 
             placedMapObjects =
                 editingMap.mapObjects
+            previewCoins = GameController.generateCoins(from: editingMap.trackPoints)
 
             mapName =
                 editingMap.name
@@ -421,7 +424,13 @@ struct CreateMapView: View {
                 requiredReferenceTagID: editingMap?.referenceTagID ?? 0,
                 roadCourse: course,
                 isRoadCaptureActive: creationStep == .drawRoad,
-                roadTapBottomInset: footerHeight - 5
+                roadTapBottomInset: footerHeight - 5,
+                creationMapObjects: creationStep == .itemsObstacles ? placedMapObjects : nil,
+                creationCoins: creationStep == .itemsObstacles ? previewCoins : nil,
+                selectedPlacementType: creationStep == .itemsObstacles ? selectedMapObjectType : nil,
+                onPlaceMapObject: { point in
+                    placeSelectedObject(at: point)
+                }
             )
             if !showsCamera {
                 Image("Keyvisual")
@@ -549,7 +558,10 @@ struct CreateMapView: View {
         }
         if creationStep == .drawRoad,
            targetStep == .itemsObstacles {
-            course.finishDrawing()
+            if course.rawPoints.count >= 2 {
+                course.finishDrawing()
+            }
+            previewCoins = GameController.generateCoins(from: course.storedTrackPoints())
         }
 
         creationStep = targetStep
@@ -615,6 +627,7 @@ struct CreateMapView: View {
         case .drawRoad:
 
             course.reset()
+            previewCoins.removeAll()
 
 
         case .itemsObstacles:
@@ -662,7 +675,10 @@ struct CreateMapView: View {
 
             Text(creationStep == .drawRoad
                  ? "\(course.rawPoints.count) road points placed"
-                 : creationStep.footerText(tagCount: mapBuilder.mapPoints.count))
+                 : creationStep == .itemsObstacles
+                    ? (selectedMapObjectType.map { "\($0.name) selected · Tap to place" }
+                       ?? "Select an item, then tap to place")
+                    : creationStep.footerText(tagCount: mapBuilder.mapPoints.count))
                 .font(.caption)
                 .foregroundStyle(.white.opacity(0.7))
 
@@ -715,6 +731,23 @@ struct CreateMapView: View {
             .buttonStyle(.bordered)
             .tint(.white)
         }
+    }
+
+    private func placeSelectedObject(at point: SIMD2<Float>) {
+        guard creationStep == .itemsObstacles,
+              let selectedMapObjectType,
+              let referenceTagID = frozenReferenceTagID else { return }
+        GameMapView(
+            aprilTags: frozenAprilTags,
+            referenceTagID: referenceTagID,
+            course: course,
+            mapObjects: $placedMapObjects,
+            allowsObjectPlacement: true
+        ).addObject(
+            type: selectedMapObjectType,
+            point: point,
+            placeTreeAtPoint: true
+        )
     }
 
     private var objectPaletteView: some View {
@@ -814,11 +847,8 @@ struct CreateMapView: View {
                     12
             )
             .stroke(
-                Color.white.opacity(
-                    0.28
-                ),
-                lineWidth:
-                    1
+                selectedMapObjectType == type ? Color("BrandGreen") : Color.white.opacity(0.28),
+                lineWidth: selectedMapObjectType == type ? 3 : 1
             )
         }
         .clipShape(
@@ -828,6 +858,9 @@ struct CreateMapView: View {
             )
         )
 
+        .onTapGesture {
+            selectedMapObjectType = type
+        }
         .draggable(
             type.rawValue
         )
@@ -956,7 +989,7 @@ private enum CreationStep {
         case .drawRoad:
             "Tap anywhere on the screen to place road points. The road will smooth itself when you're done."
         case .itemsObstacles:
-            "Hold an item, then place it on the mapped course."
+            "Select an item below, aim at the floor and tap to place it."
         }
     }
 
