@@ -341,14 +341,14 @@ struct MapCanvasView: View {
         layout: MapCanvasLayout
     ) -> some View {
 
-        if let first = data.rawTrackPoints.first {
+        ForEach(Array(data.rawTrackPoints.enumerated()), id: \.offset) { _, point in
             Circle()
                 .fill(Color("BrandGreen"))
                 .frame(width: 8, height: 8)
-                .position(layout.mapToScreen(first))
+                .position(layout.mapToScreen(point))
         }
 
-        if data.rawTrackPoints.count >= 2 {
+        if data.rawTrackPoints.count >= 3 {
 
             Path { path in
 

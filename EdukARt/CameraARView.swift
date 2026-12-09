@@ -557,8 +557,7 @@ struct CameraARView: UIViewRepresentable {
         () -> Void
     let roadCourse: Course?
     let isRoadCaptureActive: Bool
-    let isRoadRecording: Bool
-    let onRoadCaptureInterrupted: () -> Void
+    let roadTapBottomInset: CGFloat
 
     init(
         eduardModelStore: EduardModelStore,
@@ -576,8 +575,7 @@ struct CameraARView: UIViewRepresentable {
         onRobotPoseLost: @escaping () -> Void = {},
         roadCourse: Course? = nil,
         isRoadCaptureActive: Bool = false,
-        isRoadRecording: Bool = false,
-        onRoadCaptureInterrupted: @escaping () -> Void = {}
+        roadTapBottomInset: CGFloat = 0
     ) {
 
         self.eduardModelStore =
@@ -618,8 +616,7 @@ struct CameraARView: UIViewRepresentable {
             onRobotPoseLost
         self.roadCourse = roadCourse
         self.isRoadCaptureActive = isRoadCaptureActive
-        self.isRoadRecording = isRoadRecording
-        self.onRoadCaptureInterrupted = onRoadCaptureInterrupted
+        self.roadTapBottomInset = roadTapBottomInset
     }
 
     // MARK: - Coordinator
@@ -676,6 +673,11 @@ struct CameraARView: UIViewRepresentable {
 
         context.coordinator.arView =
             arView
+        let roadTap = UITapGestureRecognizer(
+            target: context.coordinator,
+            action: #selector(Coordinator.handleRoadTap(_:))
+        )
+        arView.addGestureRecognizer(roadTap)
 
 
         // --------------------------------------------------
@@ -755,7 +757,7 @@ struct CameraARView: UIViewRepresentable {
         // Load preloaded Eduard
         // --------------------------------------------------
 
-        if let model =
+        if roadCourse == nil, let model =
             eduardModelStore.model {
 
             let simulationRoot =
@@ -815,7 +817,7 @@ struct CameraARView: UIViewRepresentable {
                 "# Used preloaded Eduard model"
             )
 
-        } else {
+        } else if roadCourse == nil {
 
             print(
                 "# Eduard model is not loaded yet"
@@ -861,8 +863,7 @@ struct CameraARView: UIViewRepresentable {
 
         context.coordinator.configureRoadCapture(
             isActive: isRoadCaptureActive,
-            isRecording: isRoadRecording,
-            onInterrupted: onRoadCaptureInterrupted
+            bottomInset: roadTapBottomInset
         )
         context.coordinator.syncRoadPreview()
 
@@ -1055,10 +1056,10 @@ struct CameraARView: UIViewRepresentable {
             ARTrackRenderer()
         private let roadCourse: Course?
         private var isRoadCaptureActive = false
-        private var isRoadRecording = false
-        private var roadLastValidHit = Date.distantPast
-        private var onRoadCaptureInterrupted: () -> Void = {}
+        private var roadTapBottomInset: CGFloat = 0
         private var previewPointCount = 0
+        private var placementPoint: SIMD2<Float>?
+        private var firstRoadPointAngle: Float = 0
         private var hasRenderedFinishedCourse = false
         var hasRenderedTrack =
             false
@@ -1254,88 +1255,68 @@ struct CameraARView: UIViewRepresentable {
 
 
 
-        // MARK: - AR road capture
+        // MARK: - AR road placement
 
-        func configureRoadCapture(isActive: Bool, isRecording: Bool,
-                                  onInterrupted: @escaping () -> Void) {
+        func configureRoadCapture(isActive: Bool, bottomInset: CGFloat) {
             isRoadCaptureActive = isActive
-            if isRecording && !isRoadRecording {
-                roadLastValidHit = Date()
+            roadTapBottomInset = bottomInset
+            if !isActive {
+                placementPoint = nil
+                if let mapRoot {
+                    trackRenderer.updatePlacementPoint(nil, parent: mapRoot)
+                }
             }
-            isRoadRecording = isRecording
-            onRoadCaptureInterrupted = onInterrupted
         }
 
-        private func interruptRoadCapture() {
-            guard isRoadRecording else { return }
-            isRoadRecording = false
-            onRoadCaptureInterrupted()
+        @objc func handleRoadTap(_ recognizer: UITapGestureRecognizer) {
+            guard recognizer.state == .ended, isRoadCaptureActive,
+                  let arView,
+                  recognizer.location(in: arView).y < arView.bounds.height - roadTapBottomInset
+            else { return }
+            updateRoadPlacementPoint()
+            guard let course = roadCourse, let point = placementPoint else { return }
+            if let last = course.rawPoints.last, simd_distance(last, point) < 0.05 {
+                return
+            }
+            if course.rawPoints.isEmpty && !course.trackPoints.isEmpty {
+                course.beginDrawing()
+            }
+            if course.rawPoints.isEmpty, let mapAnchor,
+               let frame = arView.session.currentFrame {
+                let forward = -frame.camera.transform.columns.2
+                let local = simd_inverse(mapAnchor.transformMatrix(relativeTo: nil))
+                    * SIMD4<Float>(forward.x, 0, forward.z, 0)
+                firstRoadPointAngle = atan2(local.x, local.z)
+            }
+            course.addRawPoint(x: point.x, z: point.y)
+            syncRoadPreview()
         }
 
-        private func captureRoadPoint(frame: ARFrame, session: ARSession) {
-            guard isRoadCaptureActive, isRoadRecording,
-                  let course = roadCourse else { return }
-            guard let mapAnchor, mapRoot != nil else {
-                if Date().timeIntervalSince(roadLastValidHit) > 0.7 {
-                    interruptRoadCapture()
-                }
-                return
+        private func updateRoadPlacementPoint() {
+            placementPoint = roadPlacementPoint()
+            if let mapRoot {
+                trackRenderer.updatePlacementPoint(placementPoint, parent: mapRoot)
             }
-            guard case .normal = frame.camera.trackingState else {
-                interruptRoadCapture()
-                return
-            }
+        }
 
-            let center = CGPoint(x: 0.5, y: 0.5)
-            let planeQuery = frame.raycastQuery(from: center,
-                                                  allowing: .existingPlaneGeometry,
-                                                  alignment: .horizontal)
-            let estimatedQuery = frame.raycastQuery(from: center,
-                                                      allowing: .estimatedPlane,
-                                                      alignment: .horizontal)
-            guard let hit = session.raycast(planeQuery).first
-                    ?? session.raycast(estimatedQuery).first else {
-                if Date().timeIntervalSince(roadLastValidHit) > 0.7 {
-                    interruptRoadCapture()
-                }
-                return
-            }
+        private func roadPlacementPoint() -> SIMD2<Float>? {
+            guard isRoadCaptureActive, let arView, let mapAnchor,
+                  let frame = arView.session.currentFrame else { return nil }
+            guard case .normal = frame.camera.trackingState else { return nil }
+
+            let target = CGPoint(x: arView.bounds.midX, y: arView.bounds.height * 0.62)
+            guard let hit = arView.raycast(
+                from: target, allowing: .existingPlaneGeometry, alignment: .horizontal
+            ).first ?? arView.raycast(
+                from: target, allowing: .estimatedPlane, alignment: .horizontal
+            ).first else { return nil }
 
             let reference = mapAnchor.transformMatrix(relativeTo: nil)
             let world = hit.worldTransform.columns.3
-            // Reject horizontal surfaces far above the reference floor.
-            guard abs(world.y - reference.columns.3.y) < 0.35 else {
-                if Date().timeIntervalSince(roadLastValidHit) > 0.7 {
-                    interruptRoadCapture()
-                }
-                return
-            }
+            guard abs(world.y - reference.columns.3.y) < 0.35 else { return nil }
             let local = simd_inverse(reference) * world
             let point = SIMD2<Float>(local.x, local.z)
-            guard point.x.isFinite, point.y.isFinite else {
-                interruptRoadCapture()
-                return
-            }
-            if Date().timeIntervalSince(roadLastValidHit) > 0.7 {
-                interruptRoadCapture()
-                return
-            }
-            roadLastValidHit = Date()
-
-            if let last = course.rawPoints.last {
-                let distance = simd_distance(last, point)
-                if distance > 0.3 {
-                    interruptRoadCapture()
-                    return
-                }
-                guard distance >= 0.05 else { return }
-                // A light position filter removes small raycast jitter while retaining turns.
-                let filtered = last * 0.2 + point * 0.8
-                course.addRawPoint(x: filtered.x, z: filtered.y)
-            } else {
-                course.addRawPoint(x: point.x, z: point.y)
-            }
-            syncRoadPreview()
+            return point.x.isFinite && point.y.isFinite ? point : nil
         }
 
         func syncRoadPreview() {
@@ -1343,17 +1324,29 @@ struct CameraARView: UIViewRepresentable {
             let points = course.rawPoints
             let wasEmpty = previewPointCount == 0
             if points.count < previewPointCount {
-                trackRenderer.clearPreview(in: mapRoot)
+                trackRenderer.clearPreview()
                 previewPointCount = 0
             }
-            if points.count >= 2, previewPointCount < points.count {
-                for index in max(previewPointCount, 1)..<points.count {
-                    trackRenderer.appendPreviewSegment(
-                        from: points[index - 1], to: points[index], parent: mapRoot
+            if previewPointCount < points.count {
+                for index in previewPointCount..<points.count {
+                    trackRenderer.appendPreviewPoint(points[index], parent: mapRoot)
+                }
+                if points.count == 1 {
+                    trackRenderer.appendPreviewStart(
+                        at: points[0], angle: firstRoadPointAngle, parent: mapRoot
                     )
+                } else if points.count >= 2 {
+                    for index in max(1, previewPointCount)..<points.count {
+                        trackRenderer.appendPreviewSegment(
+                            from: points[index - 1], to: points[index], parent: mapRoot
+                        )
+                    }
                 }
             }
             previewPointCount = points.count
+            if points.isEmpty {
+                firstRoadPointAngle = 0
+            }
 
             if !points.isEmpty {
                 if wasEmpty {
@@ -1361,10 +1354,11 @@ struct CameraARView: UIViewRepresentable {
                 }
                 hasRenderedFinishedCourse = false
             } else if course.trackPoints.count >= 2 && !hasRenderedFinishedCourse {
-                trackRenderer.clearPreview(in: mapRoot)
+                trackRenderer.clearPreview()
                 trackRenderer.render(trackPoints: course.storedTrackPoints(), parent: mapRoot)
                 hasRenderedFinishedCourse = true
-            } else if course.trackPoints.isEmpty && hasRenderedFinishedCourse {
+            } else if course.trackPoints.isEmpty {
+                trackRenderer.clearPreview()
                 mapRoot.findEntity(named: "ARTrack")?.removeFromParent()
                 hasRenderedFinishedCourse = false
             }
@@ -1384,16 +1378,17 @@ struct CameraARView: UIViewRepresentable {
             // --------------------------------------------------
 
             frameCounter += 1
+            if isRoadCaptureActive && frameCounter % 3 == 0 {
+                DispatchQueue.main.async {
+                    self.updateRoadPlacementPoint()
+                }
+            }
 
             guard frameCounter % 6 == 0
             else {
                 return
             }
 
-
-            DispatchQueue.main.async {
-                self.captureRoadPoint(frame: frame, session: session)
-            }
 
             // --------------------------------------------------
             // Prevent simultaneous AprilTag detections
@@ -1770,11 +1765,9 @@ struct CameraARView: UIViewRepresentable {
 
                         DispatchQueue.main.async {
 
-                            self.controller
-                                .eduardOccluder
-                                .setEnabled(
-                                    true
-                                )
+                            if self.roadCourse == nil {
+                                self.controller.eduardOccluder.setEnabled(true)
+                            }
 
 
                             self.onRobotPoseUpdated(
@@ -2575,7 +2568,7 @@ struct CameraARView: UIViewRepresentable {
 
             trackRenderer.render(
                 trackPoints:
-                    gameMap.trackPoints,
+                    roadCourse?.storedTrackPoints() ?? gameMap.trackPoints,
 
                 aprilTags:
                     gameMap.aprilTags,

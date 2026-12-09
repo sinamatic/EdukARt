@@ -78,8 +78,6 @@ struct CreateMapView: View {
     @State private var mapName = ""
     @State private var showNameDialog = false
     @State private var hasConfiguredInitialState = false
-    @State private var isRoadRecording = false
-    @State private var roadHint: String?
 
     private let items:
         [MapObjectType] = [
@@ -98,7 +96,7 @@ struct CreateMapView: View {
         ]
 
     private var footerHeight: CGFloat {
-        creationStep == .itemsObstacles ? 250 : (creationStep == .drawRoad ? 190 : 116)
+        creationStep == .itemsObstacles ? 250 : (creationStep == .drawRoad ? 170 : 116)
     }
 
     private var showsCamera: Bool {
@@ -122,7 +120,7 @@ struct CreateMapView: View {
 
         case .drawRoad:
 
-            return course.rawPoints.count >= 2 || course.trackPoints.count >= 2
+            return true
 
 
         case .itemsObstacles:
@@ -134,13 +132,13 @@ struct CreateMapView: View {
     var body: some View {
         GeometryReader { geometry in
             let mapSize = creationStep == .drawRoad
-                ? min(geometry.size.width * 0.38, 160)
+                ? min(144, geometry.size.width * 0.38)
                 : geometry.size.width
             let mapCenterX = creationStep == .drawRoad
-                ? geometry.size.width - mapSize / 2 - 16
+                ? geometry.size.width - mapSize / 2 - 20
                 : geometry.size.width / 2
             let mapCenterY = creationStep == .drawRoad
-                ? 250 + mapSize / 2
+                ? 160 + mapSize / 2
                 : geometry.size.height / 2
             let mapLeftX = mapCenterX - mapSize / 2
             let mapRightX = mapCenterX + mapSize / 2
@@ -222,7 +220,7 @@ struct CreateMapView: View {
                             course,
                         
                         allowsCourseDrawing:
-                                creationStep == .drawRoad && !isRoadRecording,
+                                false,
                         showsRawTrackPoints:
                                 creationStep == .drawRoad,
                         
@@ -258,19 +256,26 @@ struct CreateMapView: View {
                 }
                 
                 if creationStep == .drawRoad {
-                    Image(systemName: "plus")
-                        .font(.system(size: 28, weight: .light))
-                        .foregroundStyle(Color("BrandGreen"))
-                        .shadow(color: .black, radius: 2)
-                        .position(x: geometry.size.width / 2, y: geometry.size.height / 2)
+                    roadPlacementIndicator
+                        .position(x: geometry.size.width / 2, y: geometry.size.height * 0.62 - 44)
                         .allowsHitTesting(false)
+                    if course.rawPoints.isEmpty {
+                        Text("Tap anywhere on the screen to place road markers")
+                            .font(.headline.bold())
+                            .foregroundStyle(.white)
+                            .multilineTextAlignment(.center)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(width: max(160, geometry.size.width - 156))
+                            .position(x: geometry.size.width / 2, y: geometry.size.height * 0.62 - 155)
+                            .allowsHitTesting(false)
+                    }
                 }
 
                 stepControls(
                     mapLeftX: mapLeftX,
                     mapRightX: mapRightX,
                     mapTopY: mapTopY,
-                    mapCenterY: mapCenterY,
+                    mapCenterY: creationStep == .drawRoad ? geometry.size.height / 2 : mapCenterY,
                     screenWidth: geometry.size.width,
                     screenHeight: geometry.size.height
                 )
@@ -316,19 +321,13 @@ struct CreateMapView: View {
                 Text(creationStep.stepLabel)
                     .font(.headline.bold())
                     .foregroundStyle(.white.opacity(0.82))
-
                 Text(creationStep.title)
                     .mapMenuTitleStyle()
             }
-
-            if creationStep == .drawRoad {
-                drawRoadHint
-            } else {
-                Text(creationStep.subtitle(referenceTagID: mapBuilder.referenceTagID))
-                    .mapMenuSubtitleStyle()
-                    .lineLimit(4)
-                    .frame(height: 92, alignment: .top)
-            }
+            Text(creationStep.subtitle(referenceTagID: mapBuilder.referenceTagID))
+                .mapMenuSubtitleStyle()
+                .lineLimit(4)
+                .frame(height: 92, alignment: .top)
         }
     }
 
@@ -388,32 +387,24 @@ struct CreateMapView: View {
         }
     }
 
-    private var drawRoadHint: some View {
-        VStack(spacing: 8) {
-            Text(creationStep.subtitle(referenceTagID: mapBuilder.referenceTagID))
-                .mapMenuSubtitleStyle()
-
-            HStack(spacing: 14) {
-                labelDot(color: .yellow, text: "Yellow = Start")
-                labelDot(color: .green, text: "Green = End")
+    private var roadPlacementIndicator: some View {
+        ZStack {
+            Path { path in
+                path.move(to: CGPoint(x: 22, y: 2))
+                path.addLine(to: CGPoint(x: 22, y: 52))
             }
-            .font(.caption.bold())
-            .foregroundStyle(.white.opacity(0.82))
+            .stroke(Color("BrandGreen"), style: StrokeStyle(lineWidth: 5, lineCap: .square))
+            Path { path in
+                path.move(to: CGPoint(x: 4, y: 48))
+                path.addLine(to: CGPoint(x: 40, y: 48))
+                path.addLine(to: CGPoint(x: 22, y: 70))
+                path.closeSubpath()
+            }
+            .fill(Color("BrandGreen"))
         }
-        .frame(height: 92, alignment: .top)
-    }
-
-    private func labelDot(
-        color: Color,
-        text: String
-    ) -> some View {
-        HStack(spacing: 6) {
-            Circle()
-                .fill(color)
-                .frame(width: 10, height: 10)
-
-            Text(text)
-        }
+        .frame(width: 44, height: 72)
+        .shadow(color: .black.opacity(0.8), radius: 5)
+        .accessibilityLabel("Aim here and tap to place a road point")
     }
 
     private var backgroundView: some View {
@@ -430,11 +421,7 @@ struct CreateMapView: View {
                 requiredReferenceTagID: editingMap?.referenceTagID ?? 0,
                 roadCourse: course,
                 isRoadCaptureActive: creationStep == .drawRoad,
-                isRoadRecording: isRoadRecording,
-                onRoadCaptureInterrupted: {
-                    isRoadRecording = false
-                    roadHint = "Move the camera slowly and aim at the floor."
-                }
+                roadTapBottomInset: footerHeight - 5
             )
             if !showsCamera {
                 Image("Keyvisual")
@@ -462,20 +449,21 @@ struct CreateMapView: View {
                         targetStep: previousStep
                     )
                     .position(
-                        x: max(mapLeftX - 64, 36),
+                        x: creationStep == .drawRoad ? 36 : max(mapLeftX - 64, 36),
                         y: mapCenterY
                     )
                 }
             }
 
-            if creationStep != .drawRoad,
-               let nextStep = creationStep.nextStep, canContinue {
+            if let nextStep = creationStep.nextStep, canContinue {
                 stepArrow(
                     systemName: "chevron.right.circle.fill",
                     targetStep: nextStep
                 )
                 .position(
-                    x: min(mapRightX + 84, screenWidth - 36),
+                    x: creationStep == .drawRoad
+                        ? screenWidth - 36
+                        : min(mapRightX + 84, screenWidth - 36),
                     y: mapCenterY
                 )
             }
@@ -557,14 +545,13 @@ struct CreateMapView: View {
         // Leaving Step 1 freezes the AprilTag geometry.
         if creationStep == .createMap,
            targetStep == .drawRoad {
-
             freezeAprilTagMap()
         }
-
-
-        if creationStep == .drawRoad {
-            isRoadRecording = false
+        if creationStep == .drawRoad,
+           targetStep == .itemsObstacles {
+            course.finishDrawing()
         }
+
         creationStep = targetStep
     }
     
@@ -627,8 +614,6 @@ struct CreateMapView: View {
 
         case .drawRoad:
 
-            isRoadRecording = false
-            roadHint = nil
             course.reset()
 
 
@@ -671,16 +656,19 @@ struct CreateMapView: View {
 
     private var footerView: some View {
         VStack(spacing: 14) {
-            if creationStep == .drawRoad {
-                roadControls
-            }
             if creationStep == .itemsObstacles {
                 objectPaletteView
             }
 
-            Text(creationStep.footerText(tagCount: mapBuilder.mapPoints.count))
+            Text(creationStep == .drawRoad
+                 ? "\(course.rawPoints.count) road points placed"
+                 : creationStep.footerText(tagCount: mapBuilder.mapPoints.count))
                 .font(.caption)
                 .foregroundStyle(.white.opacity(0.7))
+
+            if creationStep == .drawRoad {
+                roadControls
+            }
 
             Button(creationStep.primaryButtonTitle) {
                 guard canContinue else {
@@ -697,10 +685,6 @@ struct CreateMapView: View {
                         showNameDialog = true
                     }
                 } else if creationStep == .drawRoad {
-                    isRoadRecording = false
-                    if course.rawPoints.count >= 2 {
-                        course.finishDrawing()
-                    }
                     changeStep(to: .itemsObstacles)
                 } else if let nextStep =
                     creationStep.nextStep {
@@ -719,25 +703,8 @@ struct CreateMapView: View {
 
     private var roadControls: some View {
         VStack(spacing: 8) {
-            Text(roadHint ?? (isRoadRecording
-                ? "Recording: move slowly along the road."
-                : "Aim at the floor, then tap Start."))
-                .font(.caption)
-                .foregroundStyle(.white)
             HStack {
-                Button(isRoadRecording ? "Pause" : (course.rawPoints.isEmpty ? "Start" : "Resume")) {
-                    if isRoadRecording {
-                        isRoadRecording = false
-                    } else {
-                        if course.rawPoints.isEmpty {
-                            course.beginDrawing()
-                        }
-                        roadHint = nil
-                        isRoadRecording = true
-                    }
-                }
                 Button("Undo") {
-                    isRoadRecording = false
                     course.undoLastRawPoint()
                 }
                 .disabled(course.rawPoints.isEmpty)
@@ -974,7 +941,7 @@ private enum CreationStep {
         case .createMap:
             "Create Map"
         case .drawRoad:
-            "Draw Road"
+            "Create Road"
         case .itemsObstacles:
             "Items / Obstacles"
         }
@@ -987,7 +954,7 @@ private enum CreationStep {
             ? "Scan the first AprilTag carefully: the red reference tag is where the map must be placed when the game starts."
             : "The red reference tag anchors the map in the game. Continue scanning the remaining AprilTags."
         case .drawRoad:
-            "Aim the crosshair at the floor and walk slowly along the road."
+            "Tap anywhere on the screen to place road points. The road will smooth itself when you're done."
         case .itemsObstacles:
             "Hold an item, then place it on the mapped course."
         }
@@ -996,7 +963,7 @@ private enum CreationStep {
     var primaryButtonTitle: String {
         switch self {
         case .createMap:
-            "Next: Draw Road"
+            "Next: Create Road"
         case .drawRoad:
             "Finish Road"
         case .itemsObstacles:
@@ -1009,7 +976,7 @@ private enum CreationStep {
         case .createMap:
             "\(tagCount) AprilTags mapped"
         case .drawRoad:
-            "Draw Road"
+            "Create Road"
         case .itemsObstacles:
             "Items / Obstacles"
         }

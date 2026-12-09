@@ -270,15 +270,42 @@ struct GameView: View {
     // MARK: - Saved Game Map
 
     private var savedMapView: some View {
-        GameMinimapPanel(
-            map: map,
-            robotPose: controller.realRobotPose,
-            simulationPose: controller.isSimulationVisible ? simulationRobotPose : nil,
-            runtimeMapObjects: gameController.activeMapObjects,
-            shitDots: gameController.shitDots,
-            isLocalized: isMapLocalized,
-            coinCount: "🪙 \(gameController.collectedCoins)/\(gameController.totalCoins)"
-        )
+        Group {
+            if isMapLocalized {
+                GameMinimapPanel(
+                    map: map,
+                    robotPose: controller.realRobotPose,
+                    simulationPose: controller.isSimulationVisible ? simulationRobotPose : nil,
+                    runtimeMapObjects: gameController.activeMapObjects,
+                    shitDots: gameController.shitDots,
+                    isLocalized: true,
+                    coinCount: "🪙 \(gameController.collectedCoins)/\(gameController.totalCoins)"
+                )
+            } else {
+                GeometryReader { geometry in
+                    let mapSize = min(geometry.size.width, geometry.size.height)
+                    ZStack {
+                        VStack(spacing: 0) {
+                            Color.black.opacity(0.5)
+                            Color.clear.frame(height: mapSize)
+                            Color.black.opacity(0.5)
+                        }
+
+                        StoredGameMapView(
+                            map: map,
+                            robotPose: controller.realRobotPose,
+                            simulationPose: controller.isSimulationVisible ? simulationRobotPose : nil,
+                            runtimeMapObjects: gameController.activeMapObjects,
+                            shitDots: gameController.shitDots,
+                            backgroundColor: .clear
+                        )
+                        .frame(width: mapSize, height: mapSize)
+                        .position(x: geometry.size.width / 2, y: geometry.size.height / 2)
+                    }
+                }
+                .ignoresSafeArea()
+            }
+        }
         .task {
             await updateSimulationPoseLoop()
         }
@@ -316,33 +343,13 @@ struct GameView: View {
 
                 if isMapLocalized == false {
 
-                    Text(
-                        "Localize Map"
-                    )
-                    .font(
-                        .largeTitle.bold()
-                    )
-                    .foregroundStyle(
-                        .white
-                    )
+                    Text("Localize Map")
+                        .mapMenuTitleStyle()
 
 
-                    Text(
-                        "Scan and hold the reference AprilTag #\(map.referenceTagID) for 3 seconds. It is marked red in the minimap."
-                    )
-                    .font(
-                        .headline
-                    )
-                    .multilineTextAlignment(
-                        .center
-                    )
-                    .foregroundStyle(
-                        .white.opacity(0.84)
-                    )
-                    .frame(
-                        maxWidth:
-                            320
-                    )
+                    Text("Scan and hold AprilTag #\(map.referenceTagID) for 3 seconds. The red tag anchors your map.")
+                        .mapMenuSubtitleStyle()
+                        .frame(maxWidth: 340)
 
                 } else {
 

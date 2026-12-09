@@ -128,6 +128,7 @@ final class Course: ObservableObject {
         guard rawPoints.count >= 2
         else {
 
+            rawPoints.removeAll()
             trackPoints.removeAll()
 
             return

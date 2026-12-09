@@ -129,7 +129,7 @@ struct GameMinimapPanel: View {
                     runtimeMapObjects: runtimeMapObjects,
                     shitDots: shitDots
                 )
-                .frame(width: isLocalized ? 180 : 360, height: isLocalized ? 180 : 360)
+                .frame(width: isLocalized ? 144 : 360, height: isLocalized ? 144 : 360)
             } else {
                 ZStack {
                     RoundedRectangle(cornerRadius: 8)
@@ -140,7 +140,7 @@ struct GameMinimapPanel: View {
                         .font(.subheadline.bold())
                         .foregroundStyle(.white)
                 }
-                .frame(width: 180, height: 180)
+                .frame(width: 144, height: 144)
             }
 
             if let coinCount {
@@ -158,7 +158,7 @@ struct GameMinimapPanel: View {
             maxHeight: .infinity,
             alignment: isLocalized ? .topTrailing : .bottom
         )
-        .padding(.top, isLocalized ? 20 : 0)
+        .padding(.top, isLocalized ? 50 : 0)
         .padding(.trailing, isLocalized ? 20 : 0)
         .padding(.bottom, isLocalized ? 0 : 40)
         .animation(.easeInOut(duration: 0.45), value: isLocalized)

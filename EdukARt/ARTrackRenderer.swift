@@ -17,10 +17,7 @@
 //      ↓
 //  Resample at a constant physical distance
 //      ↓
-//  Render:
-//      - semi-transparent road surface
-//      - dashed white center line
-//      - continuous white road boundaries
+//  Render continuous white road boundaries and start/finish markers.
 //
 //  The road and its markings use mitered ribbon geometry.
 //  This avoids distorted or overlapping inner/outer
@@ -77,10 +74,6 @@ final class ARTrackRenderer {
 
         roadWidth / 2
     }
-
-    /// Transparency of the black road surface.
-    private let roadOpacity:
-        Float = 0.10
 
     /// Width of the continuous white road edge.
     private let roadEdgeWidth:
@@ -151,6 +144,51 @@ final class ARTrackRenderer {
         Float = 0.001
 
     private var previewRoot: Entity?
+    private var placementMarker: ModelEntity?
+
+    func appendPreviewPoint(_ point: SIMD2<Float>, parent: Entity) {
+        let marker = makePointMarker()
+        marker.position = SIMD3<Float>(point.x, floorOffset + 0.004, point.y)
+        previewRoot(in: parent).addChild(marker)
+    }
+
+    func updatePlacementPoint(_ point: SIMD2<Float>?, parent: Entity) {
+        guard let point else {
+            placementMarker?.isEnabled = false
+            return
+        }
+        if placementMarker?.parent !== parent {
+            placementMarker?.removeFromParent()
+            let marker = makePointMarker()
+            parent.addChild(marker)
+            placementMarker = marker
+        }
+        placementMarker?.position = SIMD3<Float>(point.x, floorOffset + 0.004, point.y)
+        placementMarker?.isEnabled = true
+    }
+
+    private func makePointMarker() -> ModelEntity {
+        ModelEntity(
+            mesh: .compatibleCylinder(height: 0.006, radius: 0.035),
+            materials: [UnlitMaterial(color: UIColor(named: "BrandGreen") ?? .systemGreen)]
+        )
+    }
+
+    func appendPreviewStart(at point: SIMD2<Float>, angle: Float, parent: Entity) {
+        let marker = Entity()
+        marker.name = "ARPreviewStart"
+        marker.position = SIMD3<Float>(point.x, floorOffset, point.y)
+        marker.orientation = simd_quatf(angle: angle, axis: SIMD3<Float>(0, 1, 0))
+        var material = UnlitMaterial(color: .white)
+        material.blending = .transparent(opacity: .init(floatLiteral: roadEdgeOpacity))
+        let edgeOffset = roadHalfWidth - roadEdgeWidth / 2
+        for side: Float in [-1, 1] {
+            addPreviewStrip(width: roadEdgeWidth, length: 0.20,
+                            x: side * edgeOffset, y: lineOffset * 2,
+                            material: material, to: marker)
+        }
+        previewRoot(in: parent).addChild(marker)
+    }
 
     // Incremental preview: only the newly accepted segment gets geometry.
     func appendPreviewSegment(from start: SIMD2<Float>, to end: SIMD2<Float>, parent: Entity) {
@@ -158,31 +196,14 @@ final class ARTrackRenderer {
         let length = simd_length(delta)
         guard length > 0.001 else { return }
 
-        let root: Entity
-        if let previewRoot, previewRoot.parent === parent {
-            root = previewRoot
-        } else {
-            previewRoot?.removeFromParent()
-            root = Entity()
-            root.name = "ARTrackPreview"
-            parent.addChild(root)
-            previewRoot = root
-        }
+        let root = previewRoot(in: parent)
+        root.findEntity(named: "ARPreviewStart")?.removeFromParent()
 
         let segment = Entity()
         let midpoint = (start + end) / 2
         segment.position = SIMD3<Float>(midpoint.x, floorOffset, midpoint.y)
         segment.orientation = simd_quatf(angle: atan2(delta.x, delta.y), axis: SIMD3<Float>(0, 1, 0))
         root.addChild(segment)
-
-        var roadMaterial = UnlitMaterial(color: .black)
-        roadMaterial.blending = .transparent(opacity: .init(floatLiteral: roadOpacity))
-        addPreviewStrip(width: roadWidth, length: length, x: 0, y: 0,
-                        material: roadMaterial, to: segment)
-        addPreviewStrip(width: centerLineWidth * 1.5, length: length, x: 0,
-                        y: lineOffset * 3,
-                        material: UnlitMaterial(color: UIColor(named: "BrandGreen") ?? .systemGreen),
-                        to: segment)
 
         var edgeMaterial = UnlitMaterial(color: .white)
         edgeMaterial.blending = .transparent(opacity: .init(floatLiteral: roadEdgeOpacity))
@@ -194,11 +215,21 @@ final class ARTrackRenderer {
         }
     }
 
-    func clearPreview(in parent: Entity) {
-        if previewRoot?.parent === parent {
-            previewRoot?.removeFromParent()
-            previewRoot = nil
+    func clearPreview() {
+        previewRoot?.removeFromParent()
+        previewRoot = nil
+    }
+
+    private func previewRoot(in parent: Entity) -> Entity {
+        if let previewRoot, previewRoot.parent === parent {
+            return previewRoot
         }
+        previewRoot?.removeFromParent()
+        let root = Entity()
+        root.name = "ARTrackPreview"
+        parent.addChild(root)
+        previewRoot = root
+        return root
     }
 
     private func addPreviewStrip(width: Float, length: Float, x: Float, y: Float,
@@ -284,49 +315,6 @@ final class ARTrackRenderer {
         guard path.count >= 2 else {
             return
         }
-
-
-        let cumulativeDistances =
-            calculateCumulativeDistances(
-                for: path
-            )
-
-
-        guard let totalLength =
-            cumulativeDistances.last,
-              totalLength > 0.001
-        else {
-            return
-        }
-
-
-        // --------------------------------------------------
-        // 1. Road
-        // --------------------------------------------------
-
-        renderRoad(
-            path:
-                path,
-            parent:
-                trackRoot
-        )
-
-
-        // --------------------------------------------------
-        // 2. Dashed center line
-        // --------------------------------------------------
-
-        // Center line is intentionally hidden in gameplay for now.
-        // renderCenterLine(
-        //     path:
-        //         path,
-        //     cumulativeDistances:
-        //         cumulativeDistances,
-        //     totalLength:
-        //         totalLength,
-        //     parent:
-        //         trackRoot
-        // )
 
 
         // --------------------------------------------------
@@ -635,57 +623,6 @@ final class ARTrackRenderer {
 
 
         return result
-    }
-
-
-    // ======================================================
-    // MARK: - Road
-    // ======================================================
-
-    private func renderRoad(
-        path: [SIMD3<Float>],
-        parent: Entity
-    ) {
-
-        guard let mesh =
-            createRibbonMesh(
-                points:
-                    path,
-                width:
-                    roadWidth
-            )
-        else {
-            return
-        }
-
-
-        var material =
-            UnlitMaterial(
-                color:
-                    .black
-            )
-
-        material.blending = .transparent(opacity: .init(floatLiteral: roadOpacity))
-
-
-        let entity =
-            ModelEntity(
-                mesh:
-                    mesh,
-                materials:
-                    [
-                        material
-                    ]
-            )
-
-
-        entity.name =
-            "ARRoadSurface"
-
-
-        parent.addChild(
-            entity
-        )
     }
 
 
