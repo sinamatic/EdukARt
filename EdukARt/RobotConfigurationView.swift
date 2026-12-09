@@ -99,8 +99,6 @@ struct RobotConfigurationView: View {
         .disabled(isBusy)
         .textInputAutocapitalization(.never)
         .autocorrectionDisabled()
-        .navigationTitle("Aktiver Eduard")
-        .navigationBarTitleDisplayMode(.inline)
         .onAppear(perform: load)
     }
 

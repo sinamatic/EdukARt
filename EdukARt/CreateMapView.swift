@@ -138,10 +138,10 @@ struct CreateMapView: View {
     var body: some View {
         GeometryReader { geometry in
             let mapSize = creationStep != .createMap
-                ? min(144, geometry.size.width * 0.38) * 0.8
+                ? CompactMinimapLayout.size(for: geometry.size.width)
                 : geometry.size.width
             let mapCenterX = creationStep != .createMap
-                ? geometry.size.width - mapSize / 2 - 20
+                ? geometry.size.width - mapSize / 2 - CompactMinimapLayout.trailingInset
                 : geometry.size.width / 2
             let mapCenterY = creationStep != .createMap
                 ? 160 + mapSize / 2

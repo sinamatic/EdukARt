@@ -40,7 +40,7 @@ struct TutorialView: View {
 
             VStack(spacing: 16) {
                 HStack {
-                    Text("Spielanleitung")
+                    Text("Game Guide")
                         .font(.headline)
                     Spacer()
                     Text("\(step.rawValue + 1) / 3")
@@ -49,7 +49,7 @@ struct TutorialView: View {
                         Image(systemName: "xmark.circle.fill")
                             .font(.title2)
                     }
-                    .accessibilityLabel("Tutorial schließen")
+                    .accessibilityLabel("Close tutorial")
                     .opacity(step == .emergencyStop ? 0 : 1)
                     .disabled(step == .emergencyStop)
                     .accessibilityHidden(step == .emergencyStop)
@@ -78,14 +78,14 @@ struct TutorialView: View {
                 .id(step)
 
                 HStack(spacing: 16) {
-                    Button("Zurück", action: onBack)
+                    Button("Back", action: onBack)
                         .buttonStyle(.bordered)
                         .opacity(step == .welcome ? 0 : 1)
                         .disabled(step == .welcome)
 
                     Spacer()
 
-                    Button("Weiter", action: onNext)
+                    Button("Next", action: onNext)
                         .buttonStyle(.borderedProminent)
                         .tint(Color("BrandGreen"))
                         .disabled(step == .emergencyStop)
@@ -106,6 +106,7 @@ struct TutorialView: View {
 }
 
 struct TutorialTagsPage: View {
+    var isGerman = false
     @State private var thumbnail: UIImage?
     @State private var presentation: PDFPresentation?
     @State private var attachment = Data()
@@ -119,7 +120,7 @@ struct TutorialTagsPage: View {
 
     var body: some View {
         VStack(spacing: 20) {
-            Text("AprilTags drucken und verteilen")
+            Text(isGerman ? "AprilTags drucken und verteilen" : "Print and place AprilTags")
                 .font(.title2.bold())
 
             if let thumbnail {
@@ -128,7 +129,7 @@ struct TutorialTagsPage: View {
                     .scaledToFit()
                     .frame(height: 190)
                     .clipShape(RoundedRectangle(cornerRadius: 8))
-                    .accessibilityLabel("Vorschau der AprilTag-Druckvorlage")
+                    .accessibilityLabel(isGerman ? "Vorschau der AprilTag-Druckvorlage" : "AprilTag print sheet preview")
             } else {
                 Image(systemName: "printer.fill")
                     .font(.system(size: 80))
@@ -137,7 +138,7 @@ struct TutorialTagsPage: View {
             }
 
             if let pdfURL {
-                TutorialPDFPrintButton(url: pdfURL) {
+                TutorialPDFPrintButton(url: pdfURL, isGerman: isGerman) {
                     showError($0)
                 }
                 .frame(height: 48)
@@ -148,32 +149,32 @@ struct TutorialTagsPage: View {
                             attachment = try Data(contentsOf: pdfURL)
                             presentation = .mail
                         } catch {
-                            showError("Die PDF konnte nicht geladen werden.")
+                            showError(isGerman ? "Die PDF konnte nicht geladen werden." : "Could not load the PDF.")
                         }
                     } else {
                         showsMailUnavailable = true
                     }
                 } label: {
-                    Label("Per Mail senden", systemImage: "envelope")
+                    Label(isGerman ? "Per Mail senden" : "Send by email", systemImage: "envelope")
                         .frame(maxWidth: .infinity, minHeight: 36)
                 }
                 .buttonStyle(.bordered)
             } else {
-                Text("Die AprilTag-PDF ist nicht verfügbar.")
+                Text(isGerman ? "Die AprilTag-PDF ist nicht verfügbar." : "The AprilTag PDF is unavailable.")
                     .foregroundStyle(.red)
             }
 
-            Text("Drucke in „tatsächlicher Größe“ oder mit „100 % Skalierung“.")
+            Text(isGerman ? "Drucke in „tatsächlicher Größe“ oder mit „100 % Skalierung“." : "Print at actual size or 100% scale.")
                 .font(.footnote)
                 .foregroundStyle(.white.opacity(0.7))
 
-            Text("Weniger als 3 m Abstand zueinander.")
+            Text(isGerman ? "Weniger als 3 m Abstand zueinander." : "Keep the tags less than 3 m apart.")
                 .font(.footnote)
                 .foregroundStyle(.white.opacity(0.7))
 
             if let websiteURL = URL(string: "https://www.sinamatic.de/edukart/") {
                 VStack(spacing: 4) {
-                    Text("Besuche die Website für 3D-Druckdateien:")
+                    Text(isGerman ? "Besuche die Website für 3D-Druckdateien:" : "Visit the website for 3D print files:")
                     Link("sinamatic.de/edukart", destination: websiteURL)
                         .foregroundStyle(Color("BrandGreen"))
                 }
@@ -188,20 +189,20 @@ struct TutorialTagsPage: View {
         .sheet(item: $presentation) { presentation in
             switch presentation {
             case .mail:
-                TutorialPDFMailComposer(data: attachment)
+                TutorialPDFMailComposer(data: attachment, isGerman: isGerman)
             case .share:
                 if let pdfURL {
                     TutorialPDFShareSheet(url: pdfURL)
                 }
             }
         }
-        .alert("Mail ist nicht eingerichtet", isPresented: $showsMailUnavailable) {
-            Button("PDF teilen") { presentation = .share }
-            Button("Abbrechen", role: .cancel) {}
+        .alert(isGerman ? "Mail ist nicht eingerichtet" : "Mail is not set up", isPresented: $showsMailUnavailable) {
+            Button(isGerman ? "PDF teilen" : "Share PDF") { presentation = .share }
+            Button(isGerman ? "Abbrechen" : "Cancel", role: .cancel) {}
         } message: {
-            Text("Richte einen Account in Apple Mail ein oder teile die PDF mit einer anderen App.")
+            Text(isGerman ? "Richte einen Account in Apple Mail ein oder teile die PDF mit einer anderen App." : "Set up Apple Mail or share the PDF with another app.")
         }
-        .alert("PDF konnte nicht geöffnet werden", isPresented: $showsError) {
+        .alert(isGerman ? "PDF konnte nicht geöffnet werden" : "Could not open PDF", isPresented: $showsError) {
             Button("OK", role: .cancel) {}
         } message: {
             Text(errorMessage)
@@ -225,7 +226,7 @@ private struct TutorialConnectionPage: View {
 
     var body: some View {
         VStack(spacing: 24) {
-            Text("Wähle deinen Roboter")
+            Text("Choose your robot")
                 .font(.title2.bold())
 
             Image(systemName: "wifi")
@@ -233,7 +234,7 @@ private struct TutorialConnectionPage: View {
                 .foregroundStyle(Color("BrandGreen"))
                 .accessibilityHidden(true)
 
-            Text("Verbinde dich mit dem WLAN von Eduard.")
+            Text("Connect to Eduard's Wi-Fi network.")
                 .font(.title3)
                 .multilineTextAlignment(.center)
 
@@ -242,7 +243,7 @@ private struct TutorialConnectionPage: View {
                     UIApplication.shared.open(url)
                 }
             } label: {
-                Label("WLAN-Einstellungen", systemImage: "wifi")
+                Label("Wi-Fi Settings", systemImage: "wifi")
                     .font(.headline)
                     .frame(maxWidth: .infinity)
                     .padding(.vertical, 12)
@@ -253,7 +254,7 @@ private struct TutorialConnectionPage: View {
 
             Divider().overlay(.white.opacity(0.3))
 
-            Text("Oder spiele mit dem AR-Roboter.")
+            Text("Or play with the AR robot.")
                 .font(.title3)
 
             HStack(spacing: 16) {
@@ -272,7 +273,7 @@ private struct TutorialConnectionPage: View {
             }
             .accessibilityElement(children: .combine)
 
-            Text("Öffne nach „Start Game“ das AR-Menü über dieses Symbol und wähle „Show AR“. ")
+            Text("After tapping Start Game, open the AR menu with this icon and select Show AR.")
                 .font(.body)
                 .multilineTextAlignment(.center)
         }
@@ -306,17 +307,17 @@ private struct TutorialPowerPage: View {
                     }
             }
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Roboterstatus")
+            .accessibilityLabel("Robot status")
             .accessibilityValue(
-                isRobotEnabled ? "Grün, aktiviert" :
-                    isWifiReachable ? "Gelb, deaktiviert" : "Rot, WLAN nicht erreichbar"
+                isRobotEnabled ? "Green, enabled" :
+                    isWifiReachable ? "Yellow, disabled" : "Red, Wi-Fi unavailable"
             )
 
-            Text("Aktiviere oder deaktiviere den Roboter hier. Im Notfall oder bei Verbindungsverlust 1–2-mal drücken, bis die Ampel wieder grün zeigt.")
+            Text("Enable or disable the robot here. In an emergency or after losing the connection, press once or twice until the status light turns green again.")
                 .font(.title3)
                 .multilineTextAlignment(.center)
 
-            Text("Tippe auf den Knopf rechts oben, bis die Ampel grün zeigt. Dann endet das Tutorial.")
+            Text("Tap the button at the top right until the status light turns green. This completes the tutorial.")
                 .font(.headline)
                 .foregroundStyle(Color("BrandGreen"))
                 .multilineTextAlignment(.center)
@@ -333,11 +334,12 @@ private struct TutorialPowerPage: View {
 
 private struct TutorialPDFPrintButton: UIViewRepresentable {
     let url: URL
+    let isGerman: Bool
     let onError: (String) -> Void
 
     func makeUIView(context: Context) -> UIButton {
         var configuration = UIButton.Configuration.filled()
-        configuration.title = String(localized: "Drucken")
+        configuration.title = isGerman ? "Drucken" : "Print"
         configuration.image = UIImage(systemName: "printer")
         configuration.imagePadding = 8
         configuration.baseBackgroundColor = UIColor(named: "BrandGreen")
@@ -346,7 +348,7 @@ private struct TutorialPDFPrintButton: UIViewRepresentable {
             guard let button else { return }
             guard UIPrintInteractionController.isPrintingAvailable,
                   UIPrintInteractionController.canPrint(url) else {
-                onError("Diese PDF kann auf diesem Gerät nicht gedruckt werden.")
+                onError(isGerman ? "Diese PDF kann auf diesem Gerät nicht gedruckt werden." : "This device cannot print the PDF.")
                 return
             }
 
@@ -361,7 +363,7 @@ private struct TutorialPDFPrintButton: UIViewRepresentable {
                 if let error { onError(error.localizedDescription) }
             }
             if !presented {
-                onError("Der Druckdialog konnte nicht geöffnet werden.")
+                onError(isGerman ? "Der Druckdialog konnte nicht geöffnet werden." : "Could not open the print dialog.")
             }
         }, for: .touchUpInside)
         return button
@@ -372,14 +374,15 @@ private struct TutorialPDFPrintButton: UIViewRepresentable {
 
 private struct TutorialPDFMailComposer: UIViewControllerRepresentable {
     let data: Data
+    let isGerman: Bool
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeUIViewController(context: Context) -> MFMailComposeViewController {
         let composer = MFMailComposeViewController()
         composer.mailComposeDelegate = context.coordinator
-        composer.setSubject("EdukARt – AprilTags zum Ausdrucken")
-        composer.setMessageBody("Im Anhang findest du die AprilTags für EdukARt.", isHTML: false)
+        composer.setSubject(isGerman ? "EdukARt – AprilTags zum Ausdrucken" : "EdukARt – AprilTags to print")
+        composer.setMessageBody(isGerman ? "Im Anhang findest du die AprilTags für EdukARt." : "The AprilTags for EdukARt are attached.", isHTML: false)
         composer.addAttachmentData(data, mimeType: "application/pdf", fileName: "AprilTags_black96mm_0-39.pdf")
         return composer
     }

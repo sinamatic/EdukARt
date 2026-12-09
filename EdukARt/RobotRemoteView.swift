@@ -21,7 +21,6 @@ struct RobotRemoteView: View {
     @State private var lightsExpanded = false
     @State private var cameraExpanded = false
     
-    @State private var driveMode: RobotDriveMode = .mechanum
     @State private var lightMode: LightMode = .enabled
     
     @State private var allLightsColor = Color.orange
@@ -35,9 +34,14 @@ struct RobotRemoteView: View {
             // expandable sections
             ScrollView {
                 VStack(spacing: 12) {
-                    
+                    Text("Control the active robot, \(controller.activeRobot.rawValue), here. Select and edit the robot used in the game in Settings.")
+                        .font(.subheadline)
+                        .foregroundStyle(.white.opacity(0.8))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.top, 12)
+
                     settingsSection
-                    
+
                     lightsSection
                     
                     cameraSection
@@ -58,7 +62,7 @@ struct RobotRemoteView: View {
                     .background(Color.black.opacity(0.9))
             }
         }
-        .navigationTitle("Robot Remote")
+        .navigationTitle("\(controller.activeRobot.rawValue) Remote")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
 
@@ -70,10 +74,8 @@ struct RobotRemoteView: View {
 // MARK: - Settings
 
 private extension RobotRemoteView {
-    
     var settingsSection: some View {
         VStack(alignment: .leading, spacing: 12) {
-            
             Button {
                 withAnimation {
                     settingsExpanded.toggle()
@@ -83,43 +85,25 @@ private extension RobotRemoteView {
                     Image(systemName: "gearshape")
                     Text("Settings")
                         .font(.subheadline.weight(.bold))
-                    
                     Spacer()
-                    
                     Image(systemName: "chevron.down")
-                        .rotationEffect(
-                            .degrees(settingsExpanded ? 0 : -90)
-                        )
+                        .rotationEffect(.degrees(settingsExpanded ? 0 : -90))
                 }
                 .foregroundStyle(.white)
             }
             .buttonStyle(.plain)
-            
+
             if settingsExpanded {
                 VStack(alignment: .leading, spacing: 12) {
-                    
-                    NavigationLink {
-                        RobotConfigurationView(controller: controller)
-                    } label: {
-                        Label("Aktiven Eduard bearbeiten", systemImage: "slider.horizontal.3")
-                            .font(.caption.weight(.semibold))
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 10)
-                            .background(.white.opacity(0.12))
-                            .foregroundStyle(.white)
-                            .clipShape(RoundedRectangle(cornerRadius: 8))
-                    }
-                    .buttonStyle(.plain)
-
                     Text("Connect your device to Eduard's WiFi network.")
                         .font(.caption)
                         .foregroundStyle(.white.opacity(0.72))
-                    // ToDo Ping Robot and check active WiFi Connection
-                    
+
                     HStack(spacing: 8) {
-                        
                         Button {
-                            openWiFiSettings()
+                            if let url = URL(string: UIApplication.openSettingsURLString) {
+                                UIApplication.shared.open(url)
+                            }
                         } label: {
                             Label("WiFi", systemImage: "wifi")
                                 .font(.caption.weight(.semibold))
@@ -127,72 +111,42 @@ private extension RobotRemoteView {
                                 .padding(.vertical, 10)
                                 .background(controller.isWifiReachable ? .green.opacity(0.8) : .red.opacity(0.8))
                                 .foregroundStyle(.white)
-                                .clipShape(
-                                    RoundedRectangle(cornerRadius: 8)
-                                )
+                                .clipShape(RoundedRectangle(cornerRadius: 8))
                         }
-                        
+
                         Button {
                             controller.toggleEnabled()
                         } label: {
-                            Label(controller.isEnabled
-                                  ? "Disable"
-                                  : "Enable", systemImage: "power")
+                            Label(controller.isEnabled ? "Disable" : "Enable", systemImage: "power")
                                 .font(.caption.weight(.semibold))
                                 .frame(maxWidth: .infinity)
                                 .padding(.vertical, 10)
                                 .background(controller.isEnabled ? .green.opacity(0.8) : .yellow.opacity(0.9))
                                 .foregroundStyle(controller.isEnabled ? .white : .black)
-                                .clipShape(
-                                    RoundedRectangle(cornerRadius: 8)
-                                )
+                                .clipShape(RoundedRectangle(cornerRadius: 8))
                         }
                     }
                     .buttonStyle(.plain)
-                    
+
                     Text("Drive Mode")
                         .font(.caption.weight(.bold))
                         .foregroundStyle(.white.opacity(0.68))
-                    
-                    Picker("Drive Mode", selection: $driveMode) {
-                        ForEach(
-                            RobotDriveMode.allCases
-                        ) { mode in
 
-                            Text(
-                                mode.rawValue
-                            )
-                            .tag(
-                                mode
-                            )
+                    Picker("Drive Mode", selection: Binding(
+                        get: { controller.driveMode },
+                        set: { controller.setDriveMode($0) }
+                    )) {
+                        ForEach(RobotDriveMode.allCases) { mode in
+                            Text(mode.rawValue).tag(mode)
                         }
                     }
                     .pickerStyle(.segmented)
-                    .onChange(of: driveMode) { _, mode in
-                        controller.setDriveMode(
-                            mode
-                        )
-                    }
                 }
             }
         }
         .padding(14)
         .background(.white.opacity(0.08))
-        .clipShape(
-            RoundedRectangle(cornerRadius: 8)
-        )
-    }
-    
-    func openWiFiSettings() {
-        print("Open WiFi Settings")
-        
-        guard let url = URL(
-            string: UIApplication.openSettingsURLString // toDo check if Wifi settings can be opened, this opens App Settings?!
-        ) else {
-            return
-        }
-        
-        UIApplication.shared.open(url)
+        .clipShape(RoundedRectangle(cornerRadius: 8))
     }
 }
 
@@ -220,7 +174,7 @@ private extension RobotRemoteView {
                     
                     Spacer()
                     Text(
-                                driveMode.rawValue
+                                controller.driveMode.rawValue
                             )
                         .font(.caption)
                         .foregroundStyle(.brandGreen)

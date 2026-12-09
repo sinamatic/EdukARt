@@ -17,6 +17,14 @@ import UIKit
 final class RobotController:
     ObservableObject {
 
+    enum Robot: String, CaseIterable, Identifiable {
+        case eduard = "Eduard"
+
+        var id: String { rawValue }
+    }
+
+    @Published var activeRobot: Robot = .eduard
+
 
     // MARK: - Connection State
 
@@ -118,6 +126,8 @@ final class RobotController:
     @Published private(set)
     var isConnected =
         false
+
+    @Published private(set) var hasSuccessfulPing = false
 
     @Published private(set)
     var isWifiReachable =
@@ -685,6 +695,8 @@ final class RobotController:
         isConnected =
             false
 
+        hasSuccessfulPing = false
+
         isEnabled =
             false
 
@@ -695,6 +707,7 @@ final class RobotController:
     private func reportPingResult(_ reachable: Bool) {
         // ICMP may be blocked even while the bridge accepts UDP commands.
         // A ping result must not overwrite the iPhone's Wi-Fi status.
+        hasSuccessfulPing = reachable
         statusMessage = reachable
             ? "Eduard responds to ping."
             : "No ICMP reply. UDP control may still work."

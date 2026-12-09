@@ -58,6 +58,9 @@ struct GameView: View {
     @State private var hasStartedGameplay =
         false
 
+    @State private var showsConnectionHint = true
+    @State private var showsStartPositionHint = true
+
     @State private var didPrepareGameStart =
         false
 
@@ -138,6 +141,9 @@ struct GameView: View {
             .background(
                 SwipeBackDisabler()
             )
+            .task(id: controller.isSimulationVisible || controller.hasSuccessfulPing) {
+                await checkRobotConnectionUntilReady()
+            }
             .onReceive(
                 collisionTimer
             ) { _ in
@@ -185,6 +191,7 @@ struct GameView: View {
             preRaceGuidance
             restartIconButton
             arRobotControl
+            preRaceWarningBadges
             startNewGameButton
             joystickControl
             timerDisplay
@@ -279,7 +286,7 @@ struct GameView: View {
                     runtimeMapObjects: gameController.activeMapObjects,
                     shitDots: gameController.shitDots,
                     isLocalized: true,
-                    coinCount: "🪙 \(gameController.collectedCoins)/\(gameController.totalCoins)"
+                    coinCount: "\(gameController.collectedCoins)/\(gameController.totalCoins)"
                 )
             } else {
                 MapLocalizationScreen(
@@ -314,96 +321,121 @@ struct GameView: View {
 
     // MARK: - Pre Race Guidance
 
+    private var needsConnectionHint: Bool {
+        !controller.isSimulationVisible && !controller.hasSuccessfulPing
+    }
+
+    @MainActor
+    private func checkRobotConnectionUntilReady() async {
+        while !Task.isCancelled && needsConnectionHint {
+            controller.checkConnection()
+            try? await Task.sleep(for: .seconds(2))
+        }
+    }
+
     @ViewBuilder
     private var preRaceGuidance: some View {
-
         if isNoDebugMode,
            isMapLocalized,
-           hasStartedGameplay == false,
+           !hasStartedGameplay,
            countdownText == nil {
+            ZStack {
+                Button {
+                    if needsConnectionHint { showsConnectionHint = true }
+                    if !isRobotBehindStartLine { showsStartPositionHint = true }
+                    if isRobotReadyForRace && isRobotBehindStartLine {
+                        startCountdown()
+                    }
+                } label: {
+                    Text("Start Game")
+                    .font(.title2.bold())
+                    .frame(minWidth: 250, minHeight: 64)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(Color("BrandGreen"))
 
-            VStack(
-                spacing:
-                    12
-            ) {
+                VStack(spacing: 12) {
+                    if needsConnectionHint && showsConnectionHint {
+                        preRaceHint(
+                            "Connect to robot",
+                            detail: "Use the control at the top right, or choose Show AR from the AR menu.",
+                            color: Color(red: 0.48, green: 0.34, blue: 0.04)
+                        ) {
+                            showsConnectionHint = false
+                        }
+                    }
 
-                Text(
-                        "Connect to robot"
-                    )
-                    .font(
-                        .largeTitle.bold()
-                    )
-                    .foregroundStyle(
-                        .white
-                    )
+                    if !isRobotBehindStartLine && showsStartPositionHint {
+                        preRaceHint(
+                            "Move robot behind the start line",
+                            detail: "The game can only start when the robot is behind the start line.",
+                            color: Color.red.opacity(0.75)
+                        ) {
+                            showsStartPositionHint = false
+                        }
+                    }
 
-
-                    Text(
-                        "Connect to robot (top right corner) and place it on the reference AprilTag. Or insert AR model of robot (top left corner)."
-                    )
-                    .font(
-                        .headline
-                    )
-                    .multilineTextAlignment(
-                        .center
-                    )
-                    .foregroundStyle(
-                        .white.opacity(0.84)
-                    )
-                    .frame(
-                        maxWidth:
-                            340
-                    )
-
-
-                    if let recordedDrive, ghostPlayback.isPlaying == false {
-                        Button("Gespeicherten Ghost wiedergeben") {
+                    if let recordedDrive, !ghostPlayback.isPlaying {
+                        Button("Play saved ghost") {
                             startGhostPlayback(recordedDrive)
                         }
                         .buttonStyle(.borderedProminent)
                     }
-
-                    if isRobotReadyForRace {
-
-                        Button {
-
-                            startCountdown()
-
-                        } label: {
-
-                            Text(
-                                "I'm Ready"
-                            )
-                            .font(
-                                .headline.bold()
-                            )
-                            .frame(
-                                minWidth:
-                                    180
-                            )
-                        }
-                        .buttonStyle(
-                            .borderedProminent
-                        )
-                        .tint(
-                            isRobotBehindStartLine
-                            ? Color(
-                                "BrandGreen"
-                            )
-                            : .red
-                        )
-                        .disabled(
-                            isRobotBehindStartLine
-                                == false
-                        )
-                        .padding(
-                            .top,
-                            4
-                        )
-                    }
+                }
+                .frame(maxWidth: 340)
+                .offset(y: -170)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .center)
-            .allowsHitTesting(isRobotReadyForRace)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .offset(y: 35)
+        }
+    }
+
+    private func preRaceHint(
+        _ title: String,
+        detail: String,
+        color: Color,
+        onDismiss: @escaping () -> Void
+    ) -> some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "exclamationmark.circle.fill")
+                .font(.title3)
+            VStack(alignment: .leading, spacing: 5) {
+                Text(title).font(.headline.bold())
+                Text(detail).font(.subheadline)
+            }
+            Spacer(minLength: 0)
+            Button(action: onDismiss) {
+                Image(systemName: "xmark")
+                    .font(.subheadline.bold())
+                    .frame(width: 28, height: 28)
+            }
+            .accessibilityLabel("Dismiss \(title) hint")
+        }
+        .foregroundStyle(.white)
+        .padding(12)
+        .frame(maxWidth: 340)
+        .background(color, in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    @ViewBuilder
+    private var preRaceWarningBadges: some View {
+        if isNoDebugMode, isMapLocalized, !hasStartedGameplay, countdownText == nil,
+           (needsConnectionHint && !showsConnectionHint) ||
+           (!isRobotBehindStartLine && !showsStartPositionHint) {
+            Button {
+                if needsConnectionHint { showsConnectionHint = true }
+                if !isRobotBehindStartLine { showsStartPositionHint = true }
+            } label: {
+                Image(systemName: "exclamationmark.circle.fill")
+                    .font(.title2.bold())
+                    .foregroundStyle(.red)
+                    .frame(width: 44, height: 44)
+                    .background(.black.opacity(0.68), in: Circle())
+            }
+            .accessibilityLabel("Show game start hints")
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .padding(.top, 64)
+            .padding(.leading, 21)
         }
     }
 
@@ -526,15 +558,17 @@ struct GameView: View {
 
     // MARK: - AR Robot Control
 
+    @ViewBuilder
     private var arRobotControl: some View {
-        GameARMenu(
+        if isMapLocalized {
+            GameARMenu(
             isOpen: $isARMenuOpen,
             isSimulationVisible: controller.isSimulationVisible,
             isLiveSyncEnabled: controller.isLiveSyncEnabled,
             canPlaceOnStart: startLinePose != nil,
             canShowAR: true,
             isExample: false,
-            topInset: shouldShowTopRestartButton ? 84 : 28,
+            topInset: shouldShowTopRestartButton ? 76 : 0,
             onPlaceOnStart: { placeAROnStart() },
             onSync: { controller.synchronizeSimulationToEduard() },
             onToggleLiveSync: {
@@ -550,7 +584,8 @@ struct GameView: View {
                     controller.toggleSimulationVisibility()
                 }
             }
-        )
+            )
+        }
     }
 
     @ViewBuilder
@@ -607,28 +642,12 @@ struct GameView: View {
     private var joystickControl: some View {
 
         if isMapLocalized {
-
             VStack {
-
                 Spacer()
-
+                Spacer()
                 joystickView
-
-
-                Text(
-                    joystickDebugText
-                )
-                .font(
-                    .caption
-                )
-                .foregroundStyle(
-                    .white
-                )
-                .frame(
-                    maxWidth:
-                        .infinity
-                )
             }
+            .offset(y: 12)
         }
     }
 
@@ -1136,18 +1155,6 @@ struct GameView: View {
         radians * 180 / .pi
     }
 
-
-    private var joystickDebugText:
-        String {
-
-        String(
-            format:
-                "Forward: %.2f   Sideways: %.2f   Turn: %.2f",
-            joystickMonitor.xyPoint.y,
-            joystickMonitor.xyPoint.x,
-            turnJoystickMonitor.xyPoint.x
-        )
-    }
 
 
     // MARK: - Gameplay UI

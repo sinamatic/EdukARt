@@ -16,6 +16,7 @@ struct StartGameView: View {
     @StateObject private var mapBuilder = AprilTagMapBuilder()
 
     @State private var selectedMapID: GameMap.ID?
+    @State private var didSelectInitialMap = false
     @State private var editingMap: GameMap?
     @State private var isShowingEditView = false
     @State private var isImportingCourses = false
@@ -92,6 +93,10 @@ struct StartGameView: View {
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
             controller.resetForManualControl()
+            if !didSelectInitialMap {
+                selectedMapID = gameMapStore.maps.last?.id
+                didSelectInitialMap = true
+            }
         }
         .onChange(of: gameMapStore.maps.count) { _, _ in
             if selectedMap == nil { selectedMapID = nil }
@@ -248,10 +253,6 @@ struct SavedMapsListView: View {
                             .listRowBackground(Color.clear)
                             .swipeActions(edge: .trailing, allowsFullSwipe: false) {
                                 if showsCourseActions {
-                                    Button("Delete", role: .destructive) {
-                                        onDelete?(map)
-                                    }
-
                                     Button("Edit") {
                                         onEdit?(map)
                                     }
@@ -260,7 +261,11 @@ struct SavedMapsListView: View {
                                     Button("Share") {
                                         onShare?(map)
                                     }
-                                    .tint(.blue)
+                                    .tint(Color(red: 0.12, green: 0.25, blue: 0.43))
+
+                                    Button("Delete", role: .destructive) {
+                                        onDelete?(map)
+                                    }
                                 }
                             }
                     }

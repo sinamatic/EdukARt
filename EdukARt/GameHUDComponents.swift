@@ -1,6 +1,14 @@
 import SwiftUI
 import SwiftUIJoystick
 
+enum CompactMinimapLayout {
+    static func size(for screenWidth: CGFloat) -> CGFloat {
+        min(144, screenWidth * 0.38) * 0.8
+    }
+
+    static let trailingInset: CGFloat = 20
+}
+
 struct GameARMenu: View {
     @Binding var isOpen: Bool
     let isSimulationVisible: Bool
@@ -15,7 +23,7 @@ struct GameARMenu: View {
     let onToggleAR: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        HStack(alignment: .top, spacing: 8) {
             Button {
                 withAnimation(.easeInOut(duration: 0.2)) {
                     isOpen.toggle()
@@ -120,49 +128,60 @@ struct GameMinimapPanel: View {
     let coinCount: String?
 
     var body: some View {
-        VStack(alignment: .trailing, spacing: 6) {
-            if let map {
-                StoredGameMapView(
-                    map: map,
-                    robotPose: robotPose,
-                    simulationPose: simulationPose,
-                    runtimeMapObjects: runtimeMapObjects,
-                    shitDots: shitDots
-                )
-                .frame(width: isLocalized ? 144 : 360, height: isLocalized ? 144 : 360)
-            } else {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 8)
-                        .fill(.black.opacity(0.5))
-                    RoundedRectangle(cornerRadius: 8)
-                        .stroke(.white.opacity(0.7), lineWidth: 1)
-                    Text("No AprilTags")
-                        .font(.subheadline.bold())
-                        .foregroundStyle(.white)
+        GeometryReader { geometry in
+            let compactSize = CompactMinimapLayout.size(for: geometry.size.width)
+            VStack(alignment: .trailing, spacing: 6) {
+                if let map {
+                    StoredGameMapView(
+                        map: map,
+                        robotPose: robotPose,
+                        simulationPose: simulationPose,
+                        runtimeMapObjects: runtimeMapObjects,
+                        shitDots: shitDots
+                    )
+                    .frame(width: isLocalized ? compactSize : 360, height: isLocalized ? compactSize : 360)
+                } else {
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 8)
+                            .fill(.black.opacity(0.5))
+                        RoundedRectangle(cornerRadius: 8)
+                            .stroke(.white.opacity(0.7), lineWidth: 1)
+                        Text("No AprilTags")
+                            .font(.subheadline.bold())
+                            .foregroundStyle(.white)
+                    }
+                    .frame(width: compactSize, height: compactSize)
                 }
-                .frame(width: 144, height: 144)
-            }
 
-            if let coinCount {
-                Text(coinCount)
-                    .font(.caption.bold())
-                    .foregroundStyle(.white)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .background(.black.opacity(0.55))
-                    .clipShape(Capsule())
+                if let coinCount {
+                    HStack(spacing: 5) {
+                        Text("🪙")
+                            .font(.title3)
+                            .overlay {
+                                Color.yellow.opacity(0.3)
+                                    .mask(Text("🪙").font(.title3))
+                            }
+                            .accessibilityHidden(true)
+                        Text(coinCount)
+                            .font(.caption.bold())
+                    }
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(.black.opacity(0.55))
+                        .clipShape(Capsule())
+                }
             }
+            .frame(
+                maxWidth: .infinity,
+                maxHeight: .infinity,
+                alignment: isLocalized ? .topTrailing : .bottom
+            )
+            .padding(.trailing, isLocalized ? CompactMinimapLayout.trailingInset : 0)
+            .padding(.bottom, isLocalized ? 0 : 40)
+            .animation(.easeInOut(duration: 0.45), value: isLocalized)
+            .allowsHitTesting(false)
         }
-        .frame(
-            maxWidth: .infinity,
-            maxHeight: .infinity,
-            alignment: isLocalized ? .topTrailing : .bottom
-        )
-        .padding(.top, isLocalized ? 50 : 0)
-        .padding(.trailing, isLocalized ? 20 : 0)
-        .padding(.bottom, isLocalized ? 0 : 40)
-        .animation(.easeInOut(duration: 0.45), value: isLocalized)
-        .allowsHitTesting(false)
     }
 }
 

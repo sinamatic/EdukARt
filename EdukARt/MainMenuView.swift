@@ -31,7 +31,7 @@ struct MainMenuView: View {
                 NavigationLink {
                     RobotRemoteView(controller: controller)
                 } label: {
-                    Text("Robot Remote")
+                    Text("\(controller.activeRobot.rawValue) Remote")
                 }
                 .buttonStyle(MenuButtonStyle(color: Color("BlackOverlay")))
 
@@ -51,7 +51,7 @@ struct MainMenuView: View {
                 .padding(.top, 18)
 
                 NavigationLink {
-                    InfoView()
+                    InfoView(controller: controller)
                 } label: {
                     Text("Infos")
                 }
@@ -74,7 +74,7 @@ struct MainMenuView: View {
                     }
                     .clipShape(RoundedRectangle(cornerRadius: 18))
             }
-            .accessibilityLabel("Einführung öffnen")
+            .accessibilityLabel("Open game guide")
             .padding(.top, 58)
             .padding(.leading, 30)
         }

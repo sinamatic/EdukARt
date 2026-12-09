@@ -99,7 +99,7 @@ struct ExampleARView: View {
                 canPlaceOnStart: isPlaced,
                 canShowAR: isPlaced,
                 isExample: true,
-                topInset: 28,
+                topInset: 10,
                 onPlaceOnStart: {
                     if let start = ARTrackRenderer().startLinePose(for: exampleTrack.trackPoints) {
                         controller.placeSimulationAtStartLine(start)
