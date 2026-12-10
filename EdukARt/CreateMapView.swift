@@ -287,6 +287,7 @@ struct CreateMapView: View {
                         mapCenterY: creationStep == .createMap ? mapCenterY : geometry.size.height / 2,
                         screenWidth: geometry.size.width
                     )
+                    .frame(width: geometry.size.width, height: geometry.size.height)
                     .zIndex(2)
 
                     VStack(spacing: 0) {
@@ -323,9 +324,6 @@ struct CreateMapView: View {
             }
         }
         .ignoresSafeArea()
-        .background(
-            SwipeBackDisabler()
-        )
         .navigationTitle("")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {

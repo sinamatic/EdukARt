@@ -36,6 +36,9 @@ struct CyberbrickConfiguration: Codable, Equatable {
 }
 
 final class CyberbrickRobot {
+    enum LightEffect {
+        case oil, water, shit, tree, finish
+    }
     let configuration: CyberbrickConfiguration
 
     private var driveConnection: NWConnection?
@@ -91,6 +94,25 @@ final class CyberbrickRobot {
         try await setLight(group: "all", red: 0, green: 0, blue: 0, mode: 0)
     }
 
+    func showEffectLights(red: Int, green: Int, blue: Int, mode: Int) async throws {
+        try await setLight(group: "all", red: red, green: green, blue: blue, mode: mode)
+    }
+
+    func showEffectLights(_ effect: LightEffect) async throws {
+        switch effect {
+        case .oil:
+            try await showEffectLights(red: 255, green: 80, blue: 80, mode: 2)
+        case .water:
+            try await showEffectLights(red: 0, green: 80, blue: 255, mode: 4)
+        case .shit:
+            try await showEffectLights(red: 255, green: 100, blue: 0, mode: 4)
+        case .tree:
+            try await showEffectLights(red: 0, green: 255, blue: 0, mode: 4)
+        case .finish:
+            try await showEffectLights(red: 180, green: 80, blue: 255, mode: 5)
+        }
+    }
+
     private func setLight(group: String, red: Int, green: Int, blue: Int, mode: Int) async throws {
         try await send([
             "kind": "publish",
@@ -98,7 +120,7 @@ final class CyberbrickRobot {
             "message": [
                 "lighting_name": group,
                 "r": red, "g": green, "b": blue,
-                "brightness": ["data": 1],
+                "brightness": ["data": 0.7],
                 "mode": mode
             ]
         ])

@@ -365,7 +365,7 @@ private struct InfoToolsSection: View {
 
     private func toolLink<Destination: View>(_ title: String, _ icon: String, _ explanation: String, @ViewBuilder destination: () -> Destination) -> some View {
         VStack(alignment: .leading, spacing: 5) {
-            NavigationLink(destination: destination().background(SwipeBackDisabler())) {
+            NavigationLink(destination: destination().backButtonOnly()) {
                 Label(title, systemImage: icon).frame(maxWidth: .infinity)
             }
             .buttonStyle(InfoToolButtonStyle())

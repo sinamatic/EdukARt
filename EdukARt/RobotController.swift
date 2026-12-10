@@ -861,15 +861,21 @@ final class RobotController:
     }
 
 
-    func sendDisable() {
+    func sendDisable(showFinishLights: Bool = false) {
         guard hasSelectedRobot else { return }
         if activeRobot.kind == .cyberbrick {
             cancelPhysicalOilEffect()
+            feedbackLightTask?.cancel()
+            treeLightEffectTask?.cancel()
+            gameplayDriveTask?.cancel()
+            gameplayDriveTask = nil
+            gameplayDriveCommand = nil
+            isGameplayDriveLocked = false
             stopJoystick()
             stopMechanumRotation()
             stopCommandLoop()
             cyberbrickRobot.drive(.stop)
-            setCyberbrickEnabled(false)
+            setCyberbrickEnabled(false, showFinishLights: showFinishLights)
             return
         }
         cancelPhysicalOilEffect()
@@ -893,8 +899,17 @@ final class RobotController:
             "Disable sent."
     }
 
+    func finishRace() {
+        if activeRobot.kind == .cyberbrick {
+            sendDisable(showFinishLights: true)
+        } else {
+            sendDisable()
+            startFinishLightEffect()
+        }
+    }
 
-    private func setCyberbrickEnabled(_ enabled: Bool) {
+
+    private func setCyberbrickEnabled(_ enabled: Bool, showFinishLights: Bool = false) {
         guard !isCyberbrickModeChanging else { return }
         isCyberbrickModeChanging = true
         let robot = cyberbrickRobot
@@ -916,6 +931,16 @@ final class RobotController:
                 do {
                     if enabled {
                         try await robot.showEnabledLights()
+                    } else if showFinishLights {
+                        try await robot.showEffectLights(.finish)
+                        self.feedbackLightTask = Task { @MainActor [weak self] in
+                            try? await Task.sleep(for: .seconds(10))
+                            guard let self, !Task.isCancelled, !self.isEnabled,
+                                  self.activeRobot.id == profileID,
+                                  self.cyberbrickRobot === robot else { return }
+                            try? await robot.turnOffLights()
+                            self.feedbackLightTask = nil
+                        }
                     } else {
                         try await robot.turnOffLights()
                     }
@@ -1271,8 +1296,12 @@ final class RobotController:
             sideways: 0,
             rotation: maxAngularSpeed * gameplaySpeedMultiplier
         )
-        eduard.setAllLightsColor(red: 255, green: 80, blue: 80)
-        eduard.setLightMode(.slowBlinking)
+        if activeRobot.kind == .cyberbrick {
+            showCyberbrickEffectLights(.oil)
+        } else {
+            eduard.setAllLightsColor(red: 255, green: 80, blue: 80)
+            eduard.setLightMode(.slowBlinking)
+        }
         sendCurrentCommand()
 
         physicalOilEffectTask = Task { @MainActor [weak self] in
@@ -1288,12 +1317,16 @@ final class RobotController:
             self.isGameplayDriveLocked = false
             self.physicalOilEffectTask = nil
 
-            self.eduard.setAllLightsColor(
-                red: previousColor.red,
-                green: previousColor.green,
-                blue: previousColor.blue
-            )
-            self.eduard.setLightMode(previousLightMode)
+            if self.activeRobot.kind == .cyberbrick {
+                self.restoreCyberbrickLights()
+            } else {
+                self.eduard.setAllLightsColor(
+                    red: previousColor.red,
+                    green: previousColor.green,
+                    blue: previousColor.blue
+                )
+                self.eduard.setLightMode(previousLightMode)
+            }
 
             let resumeWater = self.pendingPhysicalWaterModeAfterOil ?? false
             self.pendingPhysicalWaterModeAfterOil = nil
@@ -1307,7 +1340,8 @@ final class RobotController:
         physicalOilEffectTask = nil
         pendingPhysicalWaterModeAfterOil = nil
         if isConnected && isEnabled && isGhostPlaybackActive == false {
-            eduard.drive(.stop)
+            if activeRobot.kind == .cyberbrick { cyberbrickRobot.drive(.stop) }
+            else { eduard.drive(.stop) }
         }
         gameplayDriveCommand = nil
         isGameplayDriveLocked = false
@@ -1334,26 +1368,14 @@ final class RobotController:
 
         if active {
 
-            waterPreviousLightMode =
-                eduard.activeLightMode
-
-            waterPreviousAllLightsColor =
-                eduard.activeAllLightsColor
-
-            eduard.setLightMode(
-                .rotation
-            )
-
-            eduard.setAllLightsColor(
-                red:
-                    0,
-
-                green:
-                    80,
-
-                blue:
-                    255
-            )
+            if hasSelectedRobot && activeRobot.kind == .cyberbrick {
+                showCyberbrickEffectLights(.water)
+            } else {
+                waterPreviousLightMode = eduard.activeLightMode
+                waterPreviousAllLightsColor = eduard.activeAllLightsColor
+                eduard.setLightMode(.rotation)
+                eduard.setAllLightsColor(red: 0, green: 80, blue: 255)
+            }
 
             gameplayDriveCommand =
                 .stop
@@ -1386,6 +1408,11 @@ final class RobotController:
 
 
     private func restoreWaterLights() {
+
+        if hasSelectedRobot && activeRobot.kind == .cyberbrick {
+            restoreCyberbrickLights()
+            return
+        }
 
         if let color =
             waterPreviousAllLightsColor {
@@ -1569,6 +1596,21 @@ final class RobotController:
         feedbackLightTask?
             .cancel()
 
+        if hasSelectedRobot && activeRobot.kind == .cyberbrick {
+            let robot = cyberbrickRobot
+            let profileID = activeRobot.id
+            let cyberbrickMode = mode == .rotation ? 4 : mode == .slowBlinking ? 2 : 1
+            feedbackLightTask = Task { @MainActor [weak self] in
+                try? await robot.showEffectLights(red: red, green: green, blue: blue, mode: cyberbrickMode)
+                try? await Task.sleep(for: .seconds(duration))
+                guard let self, !Task.isCancelled, self.isEnabled,
+                      self.activeRobot.id == profileID, self.cyberbrickRobot === robot else { return }
+                try? await robot.showEnabledLights()
+                self.feedbackLightTask = nil
+            }
+            return
+        }
+
         let previousLightMode =
             eduard.activeLightMode
 
@@ -1625,6 +1667,20 @@ final class RobotController:
                 self.feedbackLightTask =
                     nil
             }
+    }
+
+    private func showCyberbrickEffectLights(_ effect: CyberbrickRobot.LightEffect) {
+        guard hasSelectedRobot && activeRobot.kind == .cyberbrick && isEnabled,
+              !isCyberbrickModeChanging else { return }
+        let robot = cyberbrickRobot
+        Task { try? await robot.showEffectLights(effect) }
+    }
+
+    private func restoreCyberbrickLights() {
+        guard hasSelectedRobot && activeRobot.kind == .cyberbrick && isEnabled,
+              !isCyberbrickModeChanging else { return }
+        let robot = cyberbrickRobot
+        Task { try? await robot.showEnabledLights() }
     }
 
     func stopJoystick() {
@@ -2084,18 +2140,12 @@ final class RobotController:
                     0
 
 
-                sendLightMode(
-                    .rotation
-                )
-
-                eduard.setAllLightsColor(
-                    red:
-                        255,
-                    green:
-                        100,
-                    blue:
-                        0
-                )
+                if activeRobot.kind == .cyberbrick {
+                    showCyberbrickEffectLights(.shit)
+                } else {
+                    sendLightMode(.rotation)
+                    eduard.setAllLightsColor(red: 255, green: 100, blue: 0)
+                }
 
 
                 let diagonalComponent =
@@ -2187,12 +2237,8 @@ final class RobotController:
         gameplayDriveCommand =
             nil
 
-        if switchToDimmedLights {
-
-            sendLightMode(
-                .dimmed
-            )
-        }
+        if activeRobot.kind == .cyberbrick { restoreCyberbrickLights() }
+        else if switchToDimmedLights { sendLightMode(.dimmed) }
 
         isGameplayDriveLocked =
             false
@@ -2220,6 +2266,17 @@ final class RobotController:
 
         treeLightEffectTask?
             .cancel()
+
+        if hasSelectedRobot && activeRobot.kind == .cyberbrick {
+            showCyberbrickEffectLights(.tree)
+            treeLightEffectTask = Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .seconds(duration))
+                guard let self, !Task.isCancelled else { return }
+                self.restoreCyberbrickLights()
+                self.treeLightEffectTask = nil
+            }
+            return
+        }
 
         let previousLightMode =
             eduard.activeLightMode

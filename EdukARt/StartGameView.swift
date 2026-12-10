@@ -61,6 +61,7 @@ struct StartGameView: View {
                             mapBuilder: mapBuilder,
                             gameMapStore: gameMapStore
                         )
+                        .backButtonOnly()
                     } label: {
                         Text("Create Course")
                     }
@@ -73,12 +74,13 @@ struct StartGameView: View {
                                 eduardModelStore: eduardModelStore,
                                 controller: controller
                             )
+                            .backButtonOnly()
                         } else {
                             ExampleARView(
                                 eduardModelStore: eduardModelStore,
                                 controller: controller
                             )
-                            .background(SwipeBackDisabler())
+                            .backButtonOnly()
                         }
                     } label: {
                         Text("Start Game")
@@ -111,6 +113,7 @@ struct StartGameView: View {
                     gameMapStore: gameMapStore,
                     editingMap: editingMap
                 )
+                .backButtonOnly()
             }
         }
         .fileImporter(isPresented: $isImportingCourses, allowedContentTypes: [.json]) { result in

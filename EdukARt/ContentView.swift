@@ -12,16 +12,16 @@ struct ContentView: View {
     var body: some View {
         ZStack {
             if showLogo {
-                ZStack {
-                    Color.black
-                        .ignoresSafeArea()
-
-                    Image("EduArtSinamaticIcon")
-                        .resizable()
-                        .scaledToFit()
-                        .scaleEffect(0.6)
-                        .ignoresSafeArea()
+                Group {
+                    if DeviceLayout.isPad {
+                        IPadKeyvisualBackground()
+                    } else {
+                        Image("Keyvisual")
+                            .resizable()
+                            .scaledToFill()
+                    }
                 }
+                .ignoresSafeArea()
                 .task {
                     Task {
                         await eduardModelStore.load()

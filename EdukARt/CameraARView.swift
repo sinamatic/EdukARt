@@ -1646,8 +1646,9 @@ struct CameraARView: UIViewRepresentable {
                 } else {
 
                     aprilTagLocalization.selectReferenceTag(
-                        from:
-                            detections
+                        from: detections.filter {
+                            $0.id != RobotConfigurationStore.shared.activeRobotAprilTagID
+                        }
                     )
                 }
                 

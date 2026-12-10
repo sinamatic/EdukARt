@@ -141,9 +141,6 @@ struct GameView: View {
     var body: some View {
 
         gameContent
-            .background(
-                SwipeBackDisabler()
-            )
             .task(id: controller.isSimulationVisible || controller.hasSuccessfulPing) {
                 await checkRobotConnectionUntilReady()
             }
@@ -557,11 +554,15 @@ struct GameView: View {
     private func configureGameController() {
 
         gameController.setShitEffectHandler { [weak controller, weak gameController] duration in
-            guard let controller, let gameController,
-                  gameController.currentCollisionActor == .simulation,
-                  controller.isSimulationDriveActive,
-                  controller.isLiveSyncEnabled == false else { return }
-            controller.startSimulationShitEffect(duration: duration)
+            guard let controller, let gameController else { return }
+            switch gameController.currentCollisionActor {
+            case .real where controller.isPhysicalDriveActive:
+                controller.startShitEffect(duration: duration)
+            case .simulation where controller.isSimulationDriveActive && !controller.isLiveSyncEnabled:
+                controller.startSimulationShitEffect(duration: duration)
+            default:
+                break
+            }
         }
 
         gameController.setOilEffectHandler { [weak controller, weak gameController] duration in
@@ -580,11 +581,15 @@ struct GameView: View {
         }
 
         gameController.setTreeEffectHandler { [weak controller, weak gameController] duration in
-            guard let controller, let gameController,
-                  gameController.currentCollisionActor == .simulation,
-                  controller.isSimulationDriveActive,
-                  controller.isLiveSyncEnabled == false else { return }
-            controller.eduardSimulation.blinkLights(color: .green, duration: duration)
+            guard let controller, let gameController else { return }
+            switch gameController.currentCollisionActor {
+            case .real where controller.isPhysicalDriveActive:
+                controller.startTreeEffect(duration: duration)
+            case .simulation where controller.isSimulationDriveActive && !controller.isLiveSyncEnabled:
+                controller.eduardSimulation.blinkLights(color: .green, duration: duration)
+            default:
+                break
+            }
         }
 
         gameController.setWaterModeHandler { [weak controller, weak gameController] active in
@@ -605,37 +610,55 @@ struct GameView: View {
         }
 
         gameController.setCoinCollectedHandler { [weak controller, weak gameController] in
-            guard let controller, let gameController,
-                  gameController.currentCollisionActor == .simulation,
-                  controller.isSimulationDriveActive,
-                  controller.isLiveSyncEnabled == false else { return }
-            controller.applyCoinSpeedBoost()
-            controller.eduardSimulation.blinkLights(color: .yellow, duration: 0.55)
+            guard let controller, let gameController else { return }
+            switch gameController.currentCollisionActor {
+            case .real where controller.isPhysicalDriveActive:
+                controller.applyCoinSpeedBoost()
+                controller.blinkCoinCollectedLights()
+            case .simulation where controller.isSimulationDriveActive && !controller.isLiveSyncEnabled:
+                controller.applyCoinSpeedBoost()
+                controller.eduardSimulation.blinkLights(color: .yellow, duration: 0.55)
+            default:
+                break
+            }
         }
 
         gameController.setItemboxCollectedHandler { [weak controller, weak gameController] in
-            guard let controller, let gameController,
-                  gameController.currentCollisionActor == .simulation,
-                  controller.isSimulationDriveActive,
-                  controller.isLiveSyncEnabled == false else { return }
-            controller.eduardSimulation.blinkLights(color: .purple, duration: 0.8)
+            guard let controller, let gameController else { return }
+            switch gameController.currentCollisionActor {
+            case .real where controller.isPhysicalDriveActive:
+                controller.blinkItemboxCollectedLights()
+            case .simulation where controller.isSimulationDriveActive && !controller.isLiveSyncEnabled:
+                controller.eduardSimulation.blinkLights(color: .purple, duration: 0.8)
+            default:
+                break
+            }
         }
 
         gameController.setEggCollectedHandler { [weak controller, weak gameController] in
-            guard let controller, let gameController,
-                  gameController.currentCollisionActor == .simulation,
-                  controller.isSimulationDriveActive,
-                  controller.isLiveSyncEnabled == false else { return }
-            controller.eduardSimulation.blinkLights(color: .green, duration: 0.55)
+            guard let controller, let gameController else { return }
+            switch gameController.currentCollisionActor {
+            case .real where controller.isPhysicalDriveActive:
+                controller.blinkEggCollectedLights()
+            case .simulation where controller.isSimulationDriveActive && !controller.isLiveSyncEnabled:
+                controller.eduardSimulation.blinkLights(color: .green, duration: 0.55)
+            default:
+                break
+            }
         }
 
         gameController.setEggsDeliveredHandler { [weak controller, weak gameController] in
-            guard let controller, let gameController,
-                  gameController.currentCollisionActor == .simulation,
-                  controller.isSimulationDriveActive,
-                  controller.isLiveSyncEnabled == false else { return }
-            controller.repairObstacleDamage()
-            controller.eduardSimulation.blinkLights(color: .green, duration: 1.5)
+            guard let controller, let gameController else { return }
+            switch gameController.currentCollisionActor {
+            case .real where controller.isPhysicalDriveActive:
+                controller.repairObstacleDamage()
+                controller.blinkEggsDeliveredLights()
+            case .simulation where controller.isSimulationDriveActive && !controller.isLiveSyncEnabled:
+                controller.repairObstacleDamage()
+                controller.eduardSimulation.blinkLights(color: .green, duration: 1.5)
+            default:
+                break
+            }
         }
 
         gameController.setCurrentSpeedPercentProvider { [weak controller] in
@@ -1017,9 +1040,7 @@ struct GameView: View {
         didDisableEduardAfterFinish =
             true
 
-        controller.sendDisable()
-
-        controller.startFinishLightEffect()
+        controller.finishRace()
     }
 
 
@@ -1997,17 +2018,66 @@ private final class SwipeBackBlockerController: UIViewController, UIGestureRecog
     }
 
     func blockSwipe() {
-        guard let navigationController else { return }
-        if let gesture = navigationController.interactivePopGestureRecognizer {
-            gesture.delegate = self
-            gesture.isEnabled = false
+        var ancestor = parent
+        while let controller = ancestor {
+            if let navigation = controller as? UINavigationController {
+                disablePopGestures(in: navigation)
+                return
+            }
+            ancestor = controller.parent
         }
-        if #available(iOS 27.0, *) {
-            navigationController.interactiveContentPopGestureRecognizer?.isEnabled = false
+        if let navigationController {
+            disablePopGestures(in: navigationController)
+            return
+        }
+        if let root = view.window?.rootViewController {
+            disablePopGestures(in: root)
+        }
+    }
+
+    private func disablePopGestures(in controller: UIViewController) {
+        if let navigation = controller as? UINavigationController {
+            navigation.interactivePopGestureRecognizer?.delegate = self
+            navigation.interactivePopGestureRecognizer?.isEnabled = false
+            if #available(iOS 27.0, *) {
+                navigation.interactiveContentPopGestureRecognizer?.delegate = self
+                navigation.interactiveContentPopGestureRecognizer?.isEnabled = false
+            }
+        }
+        for child in controller.children {
+            disablePopGestures(in: child)
+        }
+        if let presented = controller.presentedViewController {
+            disablePopGestures(in: presented)
         }
     }
 
     func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
         false
+    }
+}
+
+private struct BackButtonOnly: ViewModifier {
+    @Environment(\.dismiss) private var dismiss
+
+    func body(content: Content) -> some View {
+        content
+            .navigationBarBackButtonHidden()
+            .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button {
+                        dismiss()
+                    } label: {
+                        Label("Back", systemImage: "chevron.left")
+                    }
+                }
+            }
+            .background(SwipeBackDisabler())
+    }
+}
+
+extension View {
+    func backButtonOnly() -> some View {
+        modifier(BackButtonOnly())
     }
 }

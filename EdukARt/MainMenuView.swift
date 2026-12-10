@@ -23,7 +23,7 @@ struct MainMenuView: View {
                         controller: controller,
                         gameMapStore: gameMapStore
                     )
-                    .background(SwipeBackDisabler())
+                    .backButtonOnly()
                 } label: {
                     Text(controller.selectedRobot.map { "Start Game using \($0.name)" } ?? "Start Game using AR Eduard")
                 }
@@ -32,7 +32,7 @@ struct MainMenuView: View {
                 if let robot = controller.selectedRobot {
                     NavigationLink {
                         RobotRemoteView(controller: controller)
-                            .background(SwipeBackDisabler())
+                            .backButtonOnly()
                     } label: {
                         Text("\(robot.name) Remote")
                     }
@@ -41,7 +41,7 @@ struct MainMenuView: View {
 
                 NavigationLink {
                     SettingsView(controller: controller)
-                        .background(SwipeBackDisabler())
+                        .backButtonOnly()
                 } label: {
                     Text("Settings")
                 }
@@ -49,7 +49,7 @@ struct MainMenuView: View {
 
                 NavigationLink {
                     ScoresView(gameMapStore: gameMapStore)
-                        .background(SwipeBackDisabler())
+                        .backButtonOnly()
                 } label: {
                     Text("Scores")
                 }
@@ -58,7 +58,7 @@ struct MainMenuView: View {
 
                 NavigationLink {
                     InfoView(controller: controller)
-                        .background(SwipeBackDisabler())
+                        .backButtonOnly()
                 } label: {
                     Text("Infos")
                 }
@@ -93,7 +93,6 @@ struct MainMenuView: View {
         .onAppear {
             controller.resetForManualControl()
         }
-        .background(SwipeBackDisabler())
     }
 
     private struct MainMenuFooter: View {
