@@ -3,7 +3,8 @@
 Eigener EdukARt-Roboter auf Basis des **Bambu Lab CyberBrick** (ESP32-C3, MicroPython).
 Die Firmware versteht dieselben UDP-JSON-Pakete, die die EdukARt-App an Eduard schickt
 (Port 50505). Es braucht **kein ROS** und **keine Fernbedienung**, in der App wird nur
-die IP des Roboters eingetragen.
+die IP des Roboters eingetragen. Räder und Lichter werden in der App zugeordnet,
+die CyberBrick-IDE wird nicht gebraucht.
 
 ## Hardware
 
@@ -26,50 +27,81 @@ Wichtig: Es müssen **360°-Servos** sein (auch „continuous rotation“ genann
 | 1 (besser 4 + 1 Ersatz) | **360°-Servo**, am besten dasselbe Modell wie die schwarzen CyberBrick-Servos (Bambu Lab Store) | Gleiche Servos an allen 4 Rädern, sonst fahren die Räder unterschiedlich schnell und der Roboter zieht schief |
 | alternativ | **Feetech FS90R** (360°, SG90-Bauform) | Stecker prüfen: Er hat einen 3-poligen Servo-Stecker (S/V/G), die passenden Stiftleisten sind auf dem Shield |
 
-## Einrichtung (einmalig)
+## Roboter vorbereiten (vom Mac, einmal pro Roboter)
+
+1. Roboter per USB-C anschließen, Batterie an. Thonny und die CyberBrick-App trennen.
+2. In [prepare_robot.sh](prepare_robot.sh) oben `ROBOT_NAME` und `WIFI_SSID` setzen,
+   oder als Argumente übergeben. Standard: Robotername **Ceddi**, WLAN-Name und
+   WLAN-Passwort **Ceddi_Green**. WPA2 verlangt mindestens 8 Zeichen für das Passwort.
+3. Starten:
 
 ```bash
-./robot.sh setup
+./prepare_robot.sh Ceddi Ceddi_Green
 ```
 
-Legt `.venv/` mit `mpremote` an. Danach WLAN eintragen:
+Das Skript richtet beim ersten Mal `.venv/` mit `mpremote` ein, sichert die Original-`boot.py`
+nach `backups/<Name>/`, kopiert die Firmware und startet den Roboter neu. Danach öffnet er
+das WLAN `Ceddi_Green` (Passwort ebenfalls `Ceddi_Green`, IP `192.168.4.1`, UDP-Port 50505). Internet braucht
+es nicht.
+
+Eine schon gespeicherte Zuordnung bleibt erhalten. Neu anfangen:
 
 ```bash
-cp firmware/wifi_config.example.py firmware/wifi_config.py
+RESET_ASSIGNMENT=1 ./prepare_robot.sh Ceddi Ceddi_Green
 ```
 
-Name und Passwort des WLANs eintragen, in dem auch das iPad/iPhone ist. Die Datei wird
-nicht committet. Ohne diese Datei öffnet der Roboter ein eigenes WLAN `EdukARt-Robot`
-(Passwort `edukart123`, IP `192.168.4.1`).
+**Anderer ESP32 statt CyberBrick:** Zuerst MicroPython aufspielen (micropython.org,
+`esptool`). Dann in `prepare_robot.sh` `SERVO_PINS` und `LED_STRIPS` (NeoPixel/WS2812)
+an die eigene Verkabelung anpassen.
+
+## Zuordnung in der App
+
+iPhone mit dem WLAN des Roboters verbinden, in EdukARt unter Settings den Cyberbrick-Roboter
+öffnen (IP `192.168.4.1`):
+
+- **Räder:** Jeder Port dreht kurz, das bewegte Rad im Bild antippen, Richtung wählen.
+- **Lichter:** Alle LEDs leuchten gleichzeitig in 8 verschiedenen Farben (Reihenfolge der
+  Farbauswahl in der App). Jede LED im Bild antippen und die gesehene Farbe wählen.
+- **Save Configuration** speichert die Zuordnung auf dem Roboter (`robot_config.json`).
+  Ohne gespeicherte Zuordnung nutzt die Firmware die Belegung aus der Hardware-Tabelle oben.
+
+## Weitere Befehle
 
 **Thonny muss getrennt sein**, sonst ist der USB-Port belegt.
-
-## Benutzung
 
 ```bash
 ./robot.sh lights      # LED-Test, Räder bewegen sich nicht
 ./robot.sh calibrate   # S1-S4 drehen nacheinander je 2 s (Roboter aufbocken!)
-./robot.sh run         # Firmware hochladen und starten, zeigt die IP an
-./robot.sh install     # dauerhaft als Autostart (Batterie aus/an)
+./robot.sh repl        # MicroPython-Konsole
 ./robot.sh restore     # zurück zur Original-CyberBrick-Steuerung
 ```
 
-## Kalibrieren
+## Feineinstellung
 
 In [firmware/edukart.py](firmware/edukart.py) oben:
 
-- `WHEELS`: welcher Servo an welchem Rad hängt und ob er umgekehrt dreht (`1` / `-1`).
-  Mit `./robot.sh calibrate` herausfinden: Jeder Servo bekommt ein „vorwärts“-Signal.
-  Dreht das Rad rückwärts, die Richtung auf `-1` setzen.
-- `NEUTRAL_US`: Kriecht ein Rad im Stand, den Wert dieses Rads um 10–20 µs verschieben.
+- `NEUTRAL_US`: Kriecht ein Rad im Stand, den Wert um 10–20 µs verschieben.
 - `ROT_K`: Dreht sich der Roboter in der App zu schnell oder zu langsam, ändern.
+- `TEST_SPEED` / `TEST_SPIN_MS`: Tempo und Dauer der Raddrehung bei der Zuordnung.
 
 ## Was die Firmware versteht
 
-| Paket aus der App | Wirkung |
+Spielbetrieb (dasselbe Format wie bei Eduard):
+
+| Paket | Wirkung |
 |---|---|
 | `cmd_vel` (Twist) | Mecanum-Fahrt: vor/zurück, seitwärts, drehen |
 | `set_lighting_color` | Farbe + Modus (aus, an, blinken, pulsieren, Lauflicht) für `all`, `left_side`, `right_side` |
 | `set_mode` | Modus 0 sperrt die Räder, Modus 2 gibt sie frei |
 
 Kommt 400 ms lang kein Fahrbefehl, bleiben die Räder stehen.
+
+Einrichtung (der Roboter antwortet per UDP an den Absender):
+
+| Paket | Wirkung / Antwort |
+|---|---|
+| `{"kind":"health","id":"x"}` | `{"kind":"health","id":"x","instance":"<Name>","version":2,"ports":[...],"leds":8,"configured":false}` |
+| `{"kind":"configure","wheel":"S1","reverse":false}` | dreht diesen Port 900 ms, Antwort `{"kind":"configure","ok":true}` |
+| `{"kind":"configure","lights":"test"}` | LED 1–8 leuchten in Farbe 0–7 der App-Palette; optional `"colors":[3,0,...]` für eine eigene Reihenfolge |
+| `{"kind":"configure","lights":"off"}` | alle LEDs aus |
+| `{"kind":"save_config","wheelAssignments":{"S1":"back-right-wheel",...},"reversedWheels":{"back-right-wheel":true},"lightColors":{"front-outer-left":4,...}}` | speichert auf dem Roboter, Antwort `{"kind":"saved","ok":true,"wheels":4,"lights":8}`. Die Felder sind genau die aus `RobotProfile`. |

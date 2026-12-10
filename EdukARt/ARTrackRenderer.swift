@@ -23,6 +23,14 @@ import RealityKit
 import simd
 import UIKit
 
+enum ARLayerHeights {
+    static let roadPoint: Float = 0.001
+    static let road: Float = 0.002
+    static let startFinish: Float = 0.003
+    static let water: Float = 0.004
+    static let groundObstacle: Float = 0.005
+}
+
 
 struct StartLinePose {
     static let startingClearance: Float = 0.35
@@ -121,9 +129,9 @@ final class ARTrackRenderer {
     private let floorOffset:
         Float = 0.00
 
-    /// Markings sit slightly above the road.
+    /// Path coordinates remain on the mapped floor; visible layers use ARLayerHeights.
     private let lineOffset:
-        Float = 0.001
+        Float = ARLayerHeights.road
 
     private var previewRoot: Entity?
     private var placementMarker: ModelEntity?
@@ -131,7 +139,7 @@ final class ARTrackRenderer {
     func appendPreviewPoint(_ point: SIMD2<Float>, selected: Bool = false,
                             dimmed: Bool = false, parent: Entity) {
         let marker = makePointMarker(selected: selected, dimmed: dimmed)
-        marker.position = SIMD3<Float>(point.x, floorOffset + 0.004, point.y)
+        marker.position = SIMD3<Float>(point.x, ARLayerHeights.roadPoint, point.y)
         previewRoot(in: parent).addChild(marker)
     }
 
@@ -149,7 +157,7 @@ final class ARTrackRenderer {
         placementMarker?.model?.materials = [UnlitMaterial(
             color: selected ? .magenta : UIColor(named: "BrandGreen") ?? .systemGreen
         )]
-        placementMarker?.position = SIMD3<Float>(point.x, floorOffset + 0.004, point.y)
+        placementMarker?.position = SIMD3<Float>(point.x, ARLayerHeights.roadPoint, point.y)
         placementMarker?.isEnabled = true
     }
 
@@ -161,7 +169,7 @@ final class ARTrackRenderer {
             material.blending = .transparent(opacity: .init(floatLiteral: 0.5))
         }
         return ModelEntity(
-            mesh: .compatibleCylinder(height: 0.006, radius: 0.035),
+            mesh: .generatePlane(width: 0.07, depth: 0.07, cornerRadius: 0.035),
             materials: [material]
         )
     }
@@ -176,7 +184,7 @@ final class ARTrackRenderer {
         let edgeOffset = roadHalfWidth - roadEdgeWidth / 2
         for side: Float in [-1, 1] {
             addPreviewStrip(width: roadEdgeWidth, length: 0.20,
-                            x: side * edgeOffset, y: lineOffset * 2,
+                            x: side * edgeOffset, y: ARLayerHeights.road - 0.00025,
                             material: material, to: marker)
         }
         previewRoot(in: parent).addChild(marker)
@@ -202,7 +210,7 @@ final class ARTrackRenderer {
         let edgeOffset = roadHalfWidth - roadEdgeWidth / 2
         for side: Float in [-1, 1] {
             addPreviewStrip(width: roadEdgeWidth, length: length,
-                            x: side * edgeOffset, y: lineOffset * 2,
+                            x: side * edgeOffset, y: ARLayerHeights.road - 0.00025,
                             material: edgeMaterial, to: segment)
         }
     }
@@ -227,7 +235,7 @@ final class ARTrackRenderer {
     private func addPreviewStrip(width: Float, length: Float, x: Float, y: Float,
                                  material: UnlitMaterial, to parent: Entity) {
         let strip = ModelEntity(
-            mesh: .generateBox(size: SIMD3<Float>(width, 0.002, length)),
+            mesh: .generateBox(size: SIMD3<Float>(width, 0.0005, length)),
             materials: [material]
         )
         strip.position = SIMD3<Float>(x, y, 0)
@@ -435,10 +443,10 @@ final class ARTrackRenderer {
     ) {
 
         let leftPath = preparePath(smoothOffsetPath(createOffsetPath(
-            from: path, distance: roadHalfWidth, verticalOffset: lineOffset * 2
+            from: path, distance: roadHalfWidth, verticalOffset: ARLayerHeights.road
         )))
         let rightPath = preparePath(smoothOffsetPath(createOffsetPath(
-            from: path, distance: -roadHalfWidth, verticalOffset: lineOffset * 2
+            from: path, distance: -roadHalfWidth, verticalOffset: ARLayerHeights.road
         )))
 
 
@@ -1515,7 +1523,7 @@ final class ARTrackRenderer {
             marker.position =
                 SIMD3<Float>(
                     position.x,
-                    0.001,
+                    ARLayerHeights.startFinish,
                     position.z
                 )
 

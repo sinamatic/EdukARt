@@ -315,7 +315,7 @@ struct MapCardView: View {
                     .font(.headline)
                     .foregroundStyle(.white)
 
-                Text("Coins \(GameController.generateCoins(from: map.trackPoints).count) | Items & Obstacles \(map.mapObjects.filter { $0.type != .treeTrigger }.count)")
+                Text("Coins \(GameController.generateCoins(from: map.trackPoints, mapObjects: map.mapObjects).count) | Items & Obstacles \(map.mapObjects.filter { $0.type != .treeTrigger }.count)")
                     .font(.caption)
                     .foregroundStyle(.white.opacity(0.72))
 

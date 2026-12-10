@@ -122,7 +122,7 @@ This table consolidates all component-and-responsibility tables from the thesis 
 | `CreateMapView.swift` | • Hosts the Create Map, Draw Road, and Items / Obstacles stages of course creation. |
 | `Eduard.swift` | • Provides the interface to the physical Eduard.<br>• Translates application requests into robot-specific commands.<br>• Sends movement commands through the ROS2 interface via the UDP bridge.<br>• Stores selected lighting colors and maps lighting requests to Eduard's modes.<br>• Generates the rainbow lighting effect.<br>• Uses Pingx for reachability checks. |
 | `EduardModelStore.swift` | • Loads and retains the virtual Eduard model for reuse, reducing loading delays when opening the AR view. |
-| `EduardSimulation.swift` | • Applies movement commands to the virtual Eduard and animates its wheels.<br>• Includes the simplified robot representation and occlusion component used to hide virtual content behind Eduard. |
+| `EduardSimulation.swift` | • Applies movement commands to the virtual Eduard and animates its wheels.<br>• Includes the simulated robot representation and the occlusion controller; physical robot occlusion uses a configurable box. |
 | `edukart_ros2_receiver.py` | • Runs on the robot.<br>• Receives application commands over UDP.<br>• Passes commands to ROS2 by publishing messages or calling services. |
 | `GameController.swift` | • Maintains active game state and processes interactions.<br>• Coordinates gameplay effects and haptic feedback.<br>• Generates coins along the processed track.<br>• Measures race time and maintains bonuses, penalties, and results.<br>• Stores course-specific leaderboard results locally. |
 | `GameMap.swift` | • Defines object types, placement data, and object-specific properties, including models, scales, and interaction radii.<br>• Combines the reference marker, recorded marker positions and orientations, processed track, and placed objects into a complete course. |
@@ -137,6 +137,21 @@ This table consolidates all component-and-responsibility tables from the thesis 
 | `RobotRemoteView.swift` | • Combines connection and activation controls, joystick input, and lighting controls in Robot Remote. |
 | `RobotTypes.swift` | • Defines shared drive commands, control and drive modes, and robot poses. |
 | `TrackRules.swift` | • Defines the shared physical road width used for track representation: 60 cm, with boundaries 30 cm on either side of the centerline. |
+
+## AR rendering heights
+
+Heights are measured above the AprilTag-based map floor (`y = 0`). Road points and start/finish markings are flat planes; road-strip values describe their visible top surface. 3D model values describe the entity origin because the USDZ geometry extends above it. These offsets affect rendering only, not saved map coordinates or collision calculations.
+
+| Element | Height above mapped floor | Reference |
+| --- | ---: | --- |
+| Green road points | 1 mm | Flat circular planes; lowest visible track layer. |
+| Road boundaries and preview strips | 2 mm | Visible road layer. |
+| Start and finish markings | 3 mm | Textured planes above the road and road points. |
+| Water / lake | 4 mm | Model origin. |
+| Stone, oil, tree | 5 mm | Shared model-origin height. |
+| Tree trigger | 7 mm | Center of the brown trigger disk; its top is 9 mm. |
+| Other placed items | Unchanged: 0 mm | Model origin; their visible geometry has its own height. |
+| Coins | Unchanged: 100 mm | Coin entity origin; coins float above the course. |
 
 ## Items and obstacles
 
@@ -162,7 +177,7 @@ The final race time is the elapsed time **plus 5 s for each uncollected coin, mi
 
 1. Connect the iPhone to `Eduard_Green`. Use **Robot Remote** to check connectivity, enable the robot, and test movement and lighting.
 2. Arrange `tag36h11` AprilTags on the floor and mount **tag 0** on Eduard. The documented markers have a 12 cm outer dimension and a 9.6 cm black detection boundary. Floor markers must remain in their recorded positions.
-3. Open **Courses → Create Course**. Scan the floor markers to create the map. Tag 0 is reserved for robot localization and excluded from floor-map creation. The reference uses 20 valid pose estimates within 1.2 m of the camera; additional markers use ten measurements and must lie within 3 m of an already mapped marker.
+3. Open **Courses → Create Course**. Scan the floor markers to create the map. Tag 0 is reserved for robot localization and excluded from floor-map creation. The reference uses 20 valid pose estimates within 1.5 m of the camera; additional markers use ten measurements and must lie within 3 m of an already mapped marker.
 4. In **Draw Road**, draw one continuous track from start to finish. In **Items / Obstacles**, drag elements onto the map, then name and save the course.
 5. Open **Start Game**, choose the course, and scan its highlighted reference marker to restore alignment. Position the robot behind the start, select **I'm Ready**, and wait for the countdown.
 6. Follow the robot with the camera while driving, collect coins and bonuses, and reach the finish. The robot is disabled automatically at the end. Save the result under a player name and compare runs in **Scores**.

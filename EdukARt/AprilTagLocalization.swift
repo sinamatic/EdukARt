@@ -317,7 +317,7 @@ final class AprilTagLocalization {
 
 
             // Reference tag should not be too far away.
-            guard cameraDistance <= 1.20
+            guard cameraDistance <= 1.50
             else {
 
                 print(
@@ -465,24 +465,28 @@ final class AprilTagLocalization {
         detection: Detection,
         frame: ARFrame,
         intrinsics: CameraIntrinsics,
-        mapWorldTransform: simd_float4x4? = nil
+        mapWorldTransform: simd_float4x4? = nil,
+        robotTagID: Int = 0,
+        robotTagSize: Double? = nil,
+        robotTagRotationDegrees: Double = 0,
+        robotTagHeight: Double = 0,
+        robotTagCenterOffset: Double? = nil
     ) -> RobotPose? {
 
-        // Tag 0 belongs to the physical Eduard.
-        guard detection.id == 0
+        guard detection.id == robotTagID
         else {
             return nil
         }
 
 
         // --------------------------------------------------
-        // Estimate AprilTag #0 pose relative to camera
+        // Estimate the robot tag pose relative to camera
         // --------------------------------------------------
 
         guard let pose =
             detection.estimatePose(
                 intrinsics: intrinsics,
-                tagSize: tagSize
+                tagSize: robotTagSize ?? tagSize
             )
 
         else {
@@ -568,13 +572,14 @@ final class AprilTagLocalization {
             * robotWorldTransform
 
 
-        let mapX =
-            relativeTransform
-                .columns.3.x
-
-        let mapZ =
-            relativeTransform
-                .columns.3.z
+        // The Cyberbrick tag sits on top of the robot. Project its center
+        // down along the tag normal before using the map's ground plane.
+        let tagNormal = relativeTransform.columns.2
+        let downDirection: Float = tagNormal.y >= 0 ? -1 : 1
+        let robotBase = relativeTransform.columns.3
+            + tagNormal * (downDirection * Float(robotTagHeight))
+        let mapX = robotBase.x
+        let mapZ = robotBase.z
 
 
         // --------------------------------------------------
@@ -597,15 +602,18 @@ final class AprilTagLocalization {
 
         let tagPose = RobotPose(
             position: SIMD3<Float>(mapX, 0, mapZ),
-            rotation: rotation
+            rotation: rotation + Float(robotTagRotationDegrees * .pi / 180)
         )
-        let robotPose = RobotPose.fromAprilTag(tagPose)
+        let robotPose = RobotPose.fromAprilTag(
+            tagPose,
+            centerOffset: Float(robotTagCenterOffset ?? 0.13)
+        )
 
         let diagnosticSecond = Int(Date().timeIntervalSince1970)
         if diagnosticSecond != lastRobotPoseDiagnosticSecond {
             lastRobotPoseDiagnosticSecond = diagnosticSecond
             print("# AR POSE | raw tag | position \(tagPose.position) | yaw \(tagPose.rotation)")
-            print("# AR POSE | after 13 cm | position \(robotPose.position) | yaw \(robotPose.rotation)")
+            print("# AR POSE | robot center | position \(robotPose.position) | yaw \(robotPose.rotation)")
         }
 
         return robotPose

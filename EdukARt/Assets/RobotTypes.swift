@@ -30,6 +30,7 @@ enum RobotControlMode:
 
 enum RobotDriveMode:
     String,
+    Codable,
     CaseIterable,
     Identifiable {
 
@@ -72,13 +73,12 @@ struct RobotPose {
         )
 
     // The AprilTag is mounted at Eduard's front, 13 cm ahead of its center.
-    static func fromAprilTag(_ tagPose: RobotPose, additionalRearOffset: Float = 0) -> RobotPose {
-        let distance = 0.13 + additionalRearOffset
+    static func fromAprilTag(_ tagPose: RobotPose, centerOffset: Float = 0.13) -> RobotPose {
         return RobotPose(
             position: tagPose.position + SIMD3<Float>(
-                sin(tagPose.rotation) * distance,
+                sin(tagPose.rotation) * centerOffset,
                 0,
-                cos(tagPose.rotation) * distance
+                cos(tagPose.rotation) * centerOffset
             ),
             rotation: tagPose.rotation
         )

@@ -4,6 +4,7 @@ struct ContentView: View {
     @ObservedObject var eduardModelStore: EduardModelStore
     @StateObject private var robotController = RobotController()
     @StateObject private var gameMapStore = GameMapStore()
+    @Environment(\.scenePhase) private var scenePhase
 
     @State private var showLogo = true
     @State private var tutorialStep: TutorialStep?
@@ -81,6 +82,14 @@ struct ContentView: View {
                         }
                     }
                 )
+            }
+        }
+        .task {
+            robotController.refreshConnectedWiFi()
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active {
+                robotController.refreshConnectedWiFi()
             }
         }
         .overlayPreferenceValue(TutorialArrowAnchorsKey.self) { anchors in

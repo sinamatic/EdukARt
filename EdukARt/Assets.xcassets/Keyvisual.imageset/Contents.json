@@ -17,6 +17,10 @@
       "filename" : "EdukARt_Keyvisual_iPad.jpg",
       "idiom" : "ipad",
       "scale" : "1x"
+    },
+    {
+      "idiom" : "ipad",
+      "scale" : "2x"
     }
   ],
   "info" : {

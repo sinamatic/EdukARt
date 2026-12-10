@@ -11,6 +11,19 @@ struct ARAnimatedMapObject {
 }
 
 enum ARMapObjectContent {
+    static func height(for type: MapObjectType) -> Float {
+        switch type {
+        case .water:
+            ARLayerHeights.water
+        case .tree, .rock, .oil:
+            ARLayerHeights.groundObstacle
+        case .treeTrigger:
+            ARLayerHeights.groundObstacle + 0.002
+        default:
+            0
+        }
+    }
+
     static func makeEntity(for object: PlacedMapObject, selected: Bool = false) throws -> Entity? {
         guard let modelName = object.type.modelName else { return nil }
         let model = try Entity.load(named: modelName)
@@ -30,7 +43,7 @@ enum ARMapObjectContent {
 
         let root = Entity()
         root.name = "ARMapObject-\(object.id)"
-        root.position = SIMD3<Float>(object.x, 0, object.z)
+        root.position = SIMD3<Float>(object.x, height(for: object.type), object.z)
         let rotation = object.rotation + (object.type == .eggCup ? .pi : 0)
         root.orientation = simd_quatf(angle: rotation, axis: SIMD3<Float>(0, 1, 0))
         root.addChild(model)

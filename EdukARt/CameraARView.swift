@@ -149,6 +149,9 @@ final class ARCoinRenderer {
     private var phases:
         [UUID: Float] = [:]
 
+    private var coinDefinitions: [UUID: GameCoin] = [:]
+    private var animatesNormalCoins = true
+
     private var animationSubscription:
         Cancellable?
 
@@ -204,9 +207,13 @@ final class ARCoinRenderer {
 
             phases[id] =
                 nil
+
+            coinDefinitions[id] = nil
         }
 
         for coin in coins {
+
+            coinDefinitions[coin.id] = coin
 
             guard coinEntities[
                 coin.id
@@ -335,7 +342,8 @@ final class ARCoinRenderer {
             }
         }
 
-        if animates {
+        animatesNormalCoins = animates
+        if animates || coins.contains(where: { $0.orbit != nil }) {
             updateAnimation(arView: arView)
         } else {
             animationSubscription?.cancel()
@@ -361,6 +369,8 @@ final class ARCoinRenderer {
 
         coinEntities
             .removeAll()
+
+        coinDefinitions.removeAll()
 
         basePositions
             .removeAll()
@@ -487,6 +497,9 @@ final class ARCoinRenderer {
                     entity
                 ) in self.coinEntities {
 
+                    guard let coin = self.coinDefinitions[id],
+                          self.animatesNormalCoins || coin.orbit != nil else { continue }
+
                     guard let basePosition =
                         self.basePositions[
                             id
@@ -501,19 +514,12 @@ final class ARCoinRenderer {
                         ]
                         ?? 0
 
-                    entity.position =
-                        basePosition
-                        +
-                        SIMD3<Float>(
-                            0,
-                            sin(
-                                self.elapsedTime * 2
-                                +
-                                phase
-                            )
-                            * 0.015,
-                            0
-                        )
+                    let position = coin.position(at: ProcessInfo.processInfo.systemUptime)
+                    entity.position = SIMD3<Float>(
+                        position.x,
+                        basePosition.y + sin(self.elapsedTime * 2 + phase) * 0.015,
+                        position.y
+                    )
 
                     entity.orientation =
                         simd_quatf(
@@ -546,6 +552,7 @@ final class ARCoinRenderer {
 
 struct CameraARView: UIViewRepresentable {
 
+    @ObservedObject private var robotConfigurationStore = RobotConfigurationStore.shared
     @ObservedObject var eduardModelStore: EduardModelStore
     @ObservedObject var joystickMonitor: JoystickMonitor
     @ObservedObject var turnJoystickMonitor: JoystickMonitor
@@ -806,6 +813,13 @@ struct CameraARView: UIViewRepresentable {
         // Load preloaded Eduard
         // --------------------------------------------------
 
+        if roadCourse == nil {
+            let occlusionRoot = makeEduardOcclusionRoot()
+            context.coordinator.occlusionRoot = occlusionRoot
+            context.coordinator.occlusionDimensions = robotConfigurationStore.activeDimensions
+            controller.eduardOccluder.show(entity: occlusionRoot)
+        }
+
         if roadCourse == nil, let model =
             eduardModelStore.model {
 
@@ -829,24 +843,6 @@ struct CameraARView: UIViewRepresentable {
                 entity:
                     simulationRoot
             )
-
-            if let occlusionRoot =
-                makeEduardOcclusionRoot() {
-
-                context.coordinator.occlusionRoot =
-                    occlusionRoot
-
-                controller.eduardOccluder.show(
-                    entity:
-                        occlusionRoot
-                )
-
-            } else {
-
-                print(
-                    "# EDUARD OCCLUDER LOAD FAILED | eduard_occlusion"
-                )
-            }
 
             if let ghostPlayback {
                 let ghostRoot = Entity()
@@ -877,30 +873,18 @@ struct CameraARView: UIViewRepresentable {
     }
 
 
-    private func makeEduardOcclusionRoot() -> Entity? {
-
-        guard let model =
-            try? Entity.load(
-                named:
-                    "eduard_occlusion"
-            )
-        else {
-            return nil
-        }
-
-        let root =
-            Entity()
-
-        model.scale *=
-            SIMD3<Float>(
-                repeating:
-                    0.85
-            )
-
-        root.addChild(
-            model
+    private func makeEduardOcclusionRoot() -> Entity {
+        let dimensions = RobotConfigurationStore.shared.activeDimensions
+        let width = Float(dimensions.widthCM / 100)
+        let length = Float(dimensions.lengthCM / 100)
+        let height = Float(dimensions.heightCM / 100)
+        let box = ModelEntity(
+            mesh: .generateBox(size: SIMD3<Float>(width, height, length)),
+            materials: [OcclusionMaterial()]
         )
-
+        box.position.y = height / 2
+        let root = Entity()
+        root.addChild(box)
         return root
     }
     // MARK: - Update ARView
@@ -909,6 +893,20 @@ struct CameraARView: UIViewRepresentable {
         _ uiView: ARView,
         context: Context
     ) {
+
+        let dimensions = robotConfigurationStore.activeDimensions
+        if dimensions != context.coordinator.occlusionDimensions,
+           let box = context.coordinator.occlusionRoot?.children.first as? ModelEntity {
+            let width = Float(dimensions.widthCM / 100)
+            let length = Float(dimensions.lengthCM / 100)
+            let height = Float(dimensions.heightCM / 100)
+            box.model = ModelComponent(
+                mesh: .generateBox(size: SIMD3<Float>(width, height, length)),
+                materials: [OcclusionMaterial()]
+            )
+            box.position.y = height / 2
+            context.coordinator.occlusionDimensions = dimensions
+        }
 
         context.coordinator.requiredReferenceTagID = requiredReferenceTagID
         context.coordinator.configureRoadCapture(
@@ -1119,6 +1117,7 @@ struct CameraARView: UIViewRepresentable {
         var simulationRoot: Entity?
         var ghostRoot: Entity?
         var occlusionRoot: Entity?
+        var occlusionDimensions: RobotDimensions?
         private let trackRenderer =
             ARTrackRenderer()
         private let roadCourse: Course?
@@ -1372,7 +1371,8 @@ struct CameraARView: UIViewRepresentable {
             self.onLongPressMapPoint = onLongPressMapPoint
             allowsItemSelection = isActive
             mapPointLongPressRecognizer?.isEnabled = isActive || isRoadCaptureActive
-            showsCollisionDebugCircles = isActive
+            showsCollisionDebugCircles = false
+            clearCollisionDebugCircles()
             if selectedType == nil {
                 objectPlacementPreview?.removeFromParent()
                 objectPlacementPreview = nil
@@ -1458,20 +1458,6 @@ struct CameraARView: UIViewRepresentable {
                         ? makeTreeTriggerMarker(for: object, selected: isMovingSelection)
                         : try ARMapObjectContent.makeEntity(for: object, selected: isMovingSelection)
                     if let objectPlacementPreview {
-                        for shape in collisionDebugShapes(for: type) {
-                            let circle = makeCollisionDebugCircle(
-                                radius: shape.radius,
-                                color: shape.color,
-                                boxSize: shape.boxSize
-                            )
-                            circle.position.y = shape.yOffset
-                            circle.orientation = simd_quatf(
-                                angle: shape.kind == "blocking"
-                                    ? type.blockingBoxRotationOffset : 0,
-                                axis: SIMD3<Float>(0, 1, 0)
-                            )
-                            objectPlacementPreview.addChild(circle)
-                        }
                         mapRoot.addChild(objectPlacementPreview)
                         previewObjectType = type
                     }
@@ -1479,7 +1465,9 @@ struct CameraARView: UIViewRepresentable {
                     print("# AR ITEM PREVIEW LOAD FAILED | \(error)")
                 }
             }
-            objectPlacementPreview?.position = SIMD3<Float>(point.x, 0, point.y)
+            objectPlacementPreview?.position = SIMD3<Float>(
+                point.x, ARMapObjectContent.height(for: type), point.y
+            )
             objectPlacementPreview?.isEnabled = true
         }
 
@@ -1499,7 +1487,7 @@ struct CameraARView: UIViewRepresentable {
 
             let reference = mapAnchor.transformMatrix(relativeTo: nil)
             let world = hit.worldTransform.columns.3
-            guard abs(world.y - reference.columns.3.y) < 0.35 else { return nil }
+            guard abs(world.y - reference.columns.3.y) < 1.50 else { return nil }
             let local = simd_inverse(reference) * world
             let point = SIMD2<Float>(local.x, local.z)
             return point.x.isFinite && point.y.isFinite ? point : nil
@@ -1716,7 +1704,7 @@ struct CameraARView: UIViewRepresentable {
                     // The robot tag is configured in Settings.
                     // --------------------------------------------------
 
-                    if let robotTagID = RobotConfigurationStore.shared.configuration.excludedAprilTagID,
+                    if let robotTagID = RobotConfigurationStore.shared.activeRobotAprilTagID,
                        detection.id == robotTagID {
 
                         robotDetection =
@@ -1905,6 +1893,9 @@ struct CameraARView: UIViewRepresentable {
                 // ======================================================
 
                 if let robotDetection {
+                    let profile = RobotConfigurationStore.shared.activeProfile
+                    let cyberbrickTag = profile.kind == .cyberbrick
+                        ? profile.cyberbrickSettings : nil
 
                     if let robotPose =
                         aprilTagLocalization.localizeRobot(
@@ -1918,7 +1909,20 @@ struct CameraARView: UIViewRepresentable {
                                 intrinsics,
 
                             mapWorldTransform:
-                                stabilizedMapWorldTransform
+                                stabilizedMapWorldTransform,
+                            robotTagID:
+                                cyberbrickTag?.aprilTagID ?? profile.rosAprilTagID,
+                            robotTagSize:
+                                (cyberbrickTag?.aprilTagBlackEdgeMM ?? profile.rosAprilTagBlackEdgeMM) / 1000,
+                            robotTagRotationDegrees:
+                                cyberbrickTag?.aprilTagRotationDegrees ?? profile.rosAprilTagRotationDegrees,
+                            robotTagHeight:
+                                cyberbrickTag == nil ? 0 : profile.dimensions.heightCM / 100,
+                            robotTagCenterOffset:
+                                cyberbrickTag.map {
+                                    let halfLength = profile.dimensions.lengthCM / 200
+                                    return $0.aprilTagPosition == .front ? halfLength : -halfLength
+                                } ?? (profile.rosAprilTagPosition == .front ? 0.13 : -0.13)
                         ) {
 
                         let stabilizedPose =
@@ -3009,7 +3013,7 @@ struct CameraARView: UIViewRepresentable {
 
             SIMD3<Float>(
                 object.x,
-                0,
+                ARMapObjectContent.height(for: object.type),
                 object.z
             )
         }
@@ -3071,11 +3075,6 @@ struct CameraARView: UIViewRepresentable {
                 mapObjectPosition(
                     for:
                         object
-                )
-                + SIMD3<Float>(
-                    0,
-                    0.002,
-                    0
                 )
 
             return marker

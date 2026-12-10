@@ -59,6 +59,26 @@ struct GameCoin:
 
     let position:
         SIMD2<Float>
+
+    let orbit: CoinOrbit?
+
+    init(id: UUID, position: SIMD2<Float>, orbit: CoinOrbit? = nil) {
+        self.id = id
+        self.position = position
+        self.orbit = orbit
+    }
+
+    func position(at time: TimeInterval) -> SIMD2<Float> {
+        guard let orbit else { return position }
+        let angle = Float(time * 0.7) + orbit.phase
+        let radius: Float = 0.15 + 0.025 * sin(Float(time * 1.1) + orbit.phase * 2)
+        return orbit.center + SIMD2<Float>(cos(angle), sin(angle)) * radius
+    }
+}
+
+struct CoinOrbit {
+    let center: SIMD2<Float>
+    let phase: Float
 }
 
 
@@ -423,7 +443,8 @@ final class GameController:
         let generatedCoins =
             Self.generateCoins(
                 from:
-                    map.trackPoints
+                    map.trackPoints,
+                mapObjects: map.mapObjects
             )
 
         self.coins =
@@ -882,7 +903,7 @@ final class GameController:
     ) {
 
         let collisionDistance =
-            collisionManager.robotRadius
+            collisionManager.robotRadius(for: actor)
             +
             coinCollisionRadius
 
@@ -894,15 +915,17 @@ final class GameController:
         let collectedIDs =
             coins.compactMap { coin -> UUID? in
 
+                let coinPosition = coin.position(at: ProcessInfo.processInfo.systemUptime)
+
                 let dx =
                     robotPose.position.x
                     -
-                    coin.position.x
+                    coinPosition.x
 
                 let dz =
                     robotPose.position.z
                     -
-                    coin.position.y
+                    coinPosition.y
 
                 let distanceSquared =
                     dx * dx
@@ -1802,7 +1825,8 @@ final class GameController:
         let generatedCoins =
             Self.generateCoins(
                 from:
-                    map.trackPoints
+                    map.trackPoints,
+                mapObjects: map.mapObjects
             )
 
         coins =
@@ -2098,7 +2122,8 @@ final class GameController:
 
     static func generateCoins(
         from trackPoints:
-            [StoredTrackPoint]
+            [StoredTrackPoint],
+        mapObjects: [PlacedMapObject]
     ) -> [GameCoin] {
 
         let points =
@@ -2180,6 +2205,19 @@ final class GameController:
 
             distanceAlongTrack +=
                 segmentLength
+        }
+
+        for lake in mapObjects where lake.type == .water {
+            let center = SIMD2<Float>(lake.x, lake.z)
+            for index in 0..<4 {
+                let phase = Float(index) * .pi / 2
+                let orbit = CoinOrbit(center: center, phase: phase)
+                result.append(GameCoin(
+                    id: UUID(),
+                    position: center + SIMD2<Float>(cos(phase), sin(phase)) * 0.15,
+                    orbit: orbit
+                ))
+            }
         }
 
         return result

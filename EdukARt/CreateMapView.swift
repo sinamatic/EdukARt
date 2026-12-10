@@ -388,7 +388,7 @@ struct CreateMapView: View {
 
             placedMapObjects =
                 editingMap.mapObjects
-            previewCoins = GameController.generateCoins(from: editingMap.trackPoints)
+            refreshPreviewCoins()
             isMapLocalized = false
 
             mapName =
@@ -550,7 +550,7 @@ struct CreateMapView: View {
             if course.rawPoints.count >= 2 {
                 course.finishDrawing()
             }
-            previewCoins = GameController.generateCoins(from: course.storedTrackPoints())
+            refreshPreviewCoins()
         }
 
         if creationStep == .itemsObstacles && targetStep != .itemsObstacles
@@ -563,6 +563,13 @@ struct CreateMapView: View {
         creationStep = targetStep
     }
     
+    private func refreshPreviewCoins() {
+        previewCoins = GameController.generateCoins(
+            from: course.storedTrackPoints(),
+            mapObjects: placedMapObjects
+        )
+    }
+
     // MARK: - Freeze AprilTag Map
 
     private func freezeAprilTagMap() {
@@ -627,7 +634,9 @@ struct CreateMapView: View {
 
 
         case .itemsObstacles:
+            let hadWater = placedMapObjects.contains(where: { $0.type == .water })
             placedMapObjects.removeAll()
+            if hadWater { refreshPreviewCoins() }
             isPlacingTreeTrigger = false
         }
     }
@@ -656,6 +665,7 @@ struct CreateMapView: View {
 
 
         MapObjectPlacement.remove(id: lastObject.id, from: &placedMapObjects)
+        if lastObject.type == .water { refreshPreviewCoins() }
         clearEditSelection()
         if isPlacingTreeTrigger {
             isPlacingTreeTrigger = false
@@ -823,6 +833,7 @@ struct CreateMapView: View {
     private func deleteMapObject(id: UUID) {
         guard let type = MapObjectPlacement.remove(id: id, from: &placedMapObjects)
         else { return }
+        if type == .water { refreshPreviewCoins() }
         if type == .tree { isPlacingTreeTrigger = false }
     }
 
@@ -837,6 +848,7 @@ struct CreateMapView: View {
                     ? course.nearestTrackPoint(to: point) ?? point : point
                 placedMapObjects[index].x = destination.x
                 placedMapObjects[index].z = destination.y
+                if placedMapObjects[index].type == .water { refreshPreviewCoins() }
             }
             isMovingSelection = false
             return true
@@ -874,6 +886,7 @@ struct CreateMapView: View {
             return
         }
         MapObjectPlacement.add(selectedMapObjectType, at: point, to: &placedMapObjects)
+        if selectedMapObjectType == .water { refreshPreviewCoins() }
     }
 
     private var itemInfoType: MapObjectType? {

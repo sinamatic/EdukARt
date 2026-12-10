@@ -409,13 +409,10 @@ final class Eduard {
             )
 
 
-        connection.start(
-            queue:
-                .global(
-                    qos:
-                        .userInitiated
-                )
-        )
+        if RobotConfigurationStore.shared.isRobotSelected &&
+            RobotConfigurationStore.shared.activeProfile.kind == .ros {
+            connection.start(queue: .global(qos: .userInitiated))
+        }
     }
 
 
@@ -1140,6 +1137,8 @@ final class Eduard {
     
 
     func reconnect() {
+        guard RobotConfigurationStore.shared.isRobotSelected &&
+            RobotConfigurationStore.shared.activeProfile.kind == .ros else { return }
 
         connection.cancel()
 
@@ -1153,6 +1152,10 @@ final class Eduard {
                         .userInitiated
                 )
         )
+    }
+
+    func disconnect() {
+        connection.cancel()
     }
 
     func checkConnection(timeout: TimeInterval = 1, completion: @escaping (Bool) -> Void) {
@@ -1264,6 +1267,8 @@ final class Eduard {
     }
 
     private func sendPacket(_ encodedCommand: Data) {
+        guard RobotConfigurationStore.shared.isRobotSelected &&
+            RobotConfigurationStore.shared.activeProfile.kind == .ros else { return }
         var packet =
             encodedCommand
 

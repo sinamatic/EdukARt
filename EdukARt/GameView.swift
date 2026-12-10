@@ -174,12 +174,6 @@ struct GameView: View {
             .onChange(of: isMapLocalized) { _, _ in
                 showARIfNeeded()
             }
-            .onChange(of: controller.isConnected) { _, _ in
-                showARIfNeeded()
-            }
-            .onChange(of: controller.realRobotPose == nil) { _, _ in
-                showARIfNeeded()
-            }
             .onDisappear {
 
                 controller.stopSimulationItemEffects()
@@ -339,12 +333,16 @@ struct GameView: View {
     // MARK: - Pre Race Guidance
 
     private var needsConnectionHint: Bool {
-        !controller.isSimulationVisible && !controller.hasSuccessfulPing
+        guard controller.hasSelectedRobot && !controller.isSimulationVisible else { return false }
+        if controller.activeRobot.kind == .cyberbrick {
+            return !controller.isEnabled
+        }
+        return !controller.hasSuccessfulPing
     }
 
     @MainActor
     private func checkRobotConnectionUntilReady() async {
-        while !Task.isCancelled && needsConnectionHint {
+        while !Task.isCancelled && controller.activeRobot.kind == .ros && needsConnectionHint {
             controller.checkConnection()
             try? await Task.sleep(for: .seconds(2))
         }
@@ -731,14 +729,14 @@ struct GameView: View {
     }
 
     private func showARIfNeeded() {
-        guard isMapLocalized,
-              !controller.isConnected,
-              controller.realRobotPose == nil,
-              !controller.isSimulationVisible,
+        guard !controller.hasSelectedRobot,
+              isMapLocalized,
               startLinePose != nil else { return }
-        placeAROnStart()
         if !controller.isSimulationVisible {
             controller.toggleSimulationVisibility()
+        }
+        if !hasPlacedAROnStart {
+            placeAROnStart()
         }
     }
 
@@ -770,6 +768,8 @@ struct GameView: View {
         else {
             return
         }
+
+        RobotConfigurationStore.shared.recordUse()
 
         Task { @MainActor in
 
@@ -1997,9 +1997,14 @@ private final class SwipeBackBlockerController: UIViewController, UIGestureRecog
     }
 
     func blockSwipe() {
-        guard let gesture = navigationController?.interactivePopGestureRecognizer else { return }
-        gesture.delegate = self
-        gesture.isEnabled = false
+        guard let navigationController else { return }
+        if let gesture = navigationController.interactivePopGestureRecognizer {
+            gesture.delegate = self
+            gesture.isEnabled = false
+        }
+        if #available(iOS 27.0, *) {
+            navigationController.interactiveContentPopGestureRecognizer?.isEnabled = false
+        }
     }
 
     func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {

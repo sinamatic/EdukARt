@@ -25,17 +25,19 @@ struct MainMenuView: View {
                     )
                     .background(SwipeBackDisabler())
                 } label: {
-                    Text("Start Game")
+                    Text(controller.selectedRobot.map { "Start Game using \($0.name)" } ?? "Start Game using AR Eduard")
                 }
                 .buttonStyle(MenuButtonStyle(color: Color("BrandGreen")))
 
-                NavigationLink {
-                    RobotRemoteView(controller: controller)
-                        .background(SwipeBackDisabler())
-                } label: {
-                    Text("\(controller.activeRobot.rawValue) Remote")
+                if let robot = controller.selectedRobot {
+                    NavigationLink {
+                        RobotRemoteView(controller: controller)
+                            .background(SwipeBackDisabler())
+                    } label: {
+                        Text("\(robot.name) Remote")
+                    }
+                    .buttonStyle(MenuButtonStyle(color: Color("BlackOverlay")))
                 }
-                .buttonStyle(MenuButtonStyle(color: Color("BlackOverlay")))
 
                 NavigationLink {
                     SettingsView(controller: controller)

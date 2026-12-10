@@ -2,6 +2,11 @@ import Foundation
 import Combine
 import Security
 
+enum AprilTagPosition: String, Codable {
+    case front
+    case back
+}
+
 struct RobotConfiguration: Codable, Equatable {
     var host = "192.168.0.100"
     var udpPort = 50505
@@ -153,11 +158,148 @@ struct RobotConfigurationError: LocalizedError {
     var errorDescription: String? { message }
 }
 
+struct RobotDimensions: Codable, Equatable {
+    var widthCM = 25.0
+    var lengthCM = 35.0
+    var heightCM = 20.0
+
+    static let cyberbrick = RobotDimensions(widthCM: 25, lengthCM: 35, heightCM: 7)
+    static let eduard = RobotDimensions(widthCM: 40, lengthCM: 38, heightCM: 14)
+
+    init(widthCM: Double = 25, lengthCM: Double = 35, heightCM: Double = 20) {
+        self.widthCM = widthCM
+        self.lengthCM = lengthCM
+        self.heightCM = heightCM
+    }
+}
+
+enum RobotKind: String, Codable, CaseIterable {
+    case ros = "ROS"
+    case cyberbrick = "Cyberbrick"
+}
+
+struct RobotProfile: Codable, Identifiable, Equatable {
+    var id: String
+    var name: String
+    var kind: RobotKind
+    var rosConfiguration: RobotConfiguration?
+    var cyberbrickConfiguration: CyberbrickConfiguration?
+    var wifiSSID = ""
+    var useCount = 0
+    var driveMode: RobotDriveMode = .mechanum
+    var dimensions = RobotDimensions()
+    var rosAprilTagPosition: AprilTagPosition = .front
+    var rosAprilTagID = 0
+    var rosAprilTagBlackEdgeMM = 96.0
+    var rosAprilTagRotationDegrees = 0.0
+
+    var rawValue: String { name }
+    var cyberbrickSettings: CyberbrickConfiguration {
+        cyberbrickConfiguration ?? CyberbrickConfiguration()
+    }
+
+    init(id: String, name: String, kind: RobotKind) {
+        self.id = id
+        self.name = name
+        self.kind = kind
+        rosConfiguration = kind == .ros ? .defaults : nil
+        cyberbrickConfiguration = kind == .cyberbrick ? CyberbrickConfiguration() : nil
+        dimensions = kind == .cyberbrick ? .cyberbrick : .eduard
+        if kind == .cyberbrick && name.caseInsensitiveCompare("Ceddi") == .orderedSame {
+            cyberbrickConfiguration?.aprilTagRotationDegrees = 180
+            cyberbrickConfiguration?.aprilTagPosition = .back
+            dimensions.widthCM = 18
+            dimensions.lengthCM = 19
+        }
+        wifiSSID = id == "eduard-default" ? "Eduard_Green" : ""
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case id, name, kind, configuration, rosConfiguration, cyberbrickConfiguration
+        case wifiSSID, useCount, driveMode, dimensions, rosAprilTagPosition
+        case rosAprilTagID, rosAprilTagBlackEdgeMM, rosAprilTagRotationDegrees
+        case lightColors, reversedWheels, wheelAssignments
+    }
+
+    init(from decoder: Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        id = try values.decode(String.self, forKey: .id)
+        name = try values.decode(String.self, forKey: .name)
+        kind = try values.decode(RobotKind.self, forKey: .kind)
+        let legacyConfiguration = try values.decodeIfPresent(RobotConfiguration.self, forKey: .configuration)
+        if kind == .ros {
+            rosConfiguration = try values.decodeIfPresent(RobotConfiguration.self, forKey: .rosConfiguration)
+                ?? legacyConfiguration ?? .defaults
+            cyberbrickConfiguration = nil
+        } else {
+            rosConfiguration = nil
+            if let saved = try values.decodeIfPresent(CyberbrickConfiguration.self, forKey: .cyberbrickConfiguration) {
+                cyberbrickConfiguration = saved
+            } else {
+                // Preserve Cyberbrick settings saved before the configurations were separated.
+                var migrated = CyberbrickConfiguration()
+                migrated.host = legacyConfiguration?.host ?? migrated.host
+                migrated.udpPort = legacyConfiguration?.udpPort ?? migrated.udpPort
+                migrated.lightColors = try values.decodeIfPresent([String: Int].self, forKey: .lightColors) ?? [:]
+                migrated.reversedWheels = try values.decodeIfPresent([String: Bool].self, forKey: .reversedWheels) ?? [:]
+                migrated.wheelAssignments = try values.decodeIfPresent([String: String].self, forKey: .wheelAssignments) ?? [:]
+                cyberbrickConfiguration = migrated
+            }
+        }
+        wifiSSID = try values.decodeIfPresent(String.self, forKey: .wifiSSID)
+            ?? (id == "eduard-default" ? "Eduard_Green" : "")
+        useCount = try values.decodeIfPresent(Int.self, forKey: .useCount) ?? 0
+        driveMode = try values.decodeIfPresent(RobotDriveMode.self, forKey: .driveMode) ?? .mechanum
+        dimensions = try values.decodeIfPresent(RobotDimensions.self, forKey: .dimensions)
+            ?? (kind == .cyberbrick
+                ? RobotDimensions(widthCM: 25, lengthCM: 35,
+                                  heightCM: cyberbrickSettings.robotHeightCM)
+                : .eduard)
+        rosAprilTagPosition = try values.decodeIfPresent(AprilTagPosition.self, forKey: .rosAprilTagPosition) ?? .front
+        rosAprilTagID = try values.decodeIfPresent(Int.self, forKey: .rosAprilTagID)
+            ?? rosConfiguration?.excludedAprilTagID ?? 0
+        rosAprilTagBlackEdgeMM = try values.decodeIfPresent(Double.self, forKey: .rosAprilTagBlackEdgeMM) ?? 96
+        rosAprilTagRotationDegrees = try values.decodeIfPresent(Double.self, forKey: .rosAprilTagRotationDegrees) ?? 0
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var values = encoder.container(keyedBy: CodingKeys.self)
+        try values.encode(id, forKey: .id)
+        try values.encode(name, forKey: .name)
+        try values.encode(kind, forKey: .kind)
+        try values.encodeIfPresent(rosConfiguration, forKey: .rosConfiguration)
+        try values.encodeIfPresent(cyberbrickConfiguration, forKey: .cyberbrickConfiguration)
+        try values.encode(wifiSSID, forKey: .wifiSSID)
+        try values.encode(useCount, forKey: .useCount)
+        try values.encode(driveMode, forKey: .driveMode)
+        try values.encode(dimensions, forKey: .dimensions)
+        try values.encode(rosAprilTagPosition, forKey: .rosAprilTagPosition)
+        try values.encode(rosAprilTagID, forKey: .rosAprilTagID)
+        try values.encode(rosAprilTagBlackEdgeMM, forKey: .rosAprilTagBlackEdgeMM)
+        try values.encode(rosAprilTagRotationDegrees, forKey: .rosAprilTagRotationDegrees)
+    }
+
+    static let eduard = RobotProfile(id: "eduard-default", name: "Eduard", kind: .ros)
+}
+
 final class RobotConfigurationStore: ObservableObject {
     static let shared = RobotConfigurationStore()
     @Published private(set) var configuration: RobotConfiguration
+    @Published private(set) var profiles: [RobotProfile] = []
+    @Published private(set) var activeProfileID = RobotProfile.eduard.id
+    @Published private(set) var isRobotSelected = true
+    @Published private(set) var simulationDimensions = RobotDimensions()
 
     private static let key = "activeRobot.configuration"
+    private static let profilesKey = "robot.profiles"
+    private static let activeProfileKey = "robot.activeProfileID"
+    private static let selectionKey = "robot.isSelected"
+    private static let simulationDimensionsKey = "robot.simulationDimensions"
+    private static let ceddiMigrationKey = "robot.ceddiNameMigrationComplete"
+    private static let ceddiTagRotationMigrationKey = "robot.ceddiTagRotationMigrationComplete"
+    private static let ceddiDimensionsMigrationKey = "robot.ceddiDimensionsMigrationComplete"
+    private static let ceddiTagPositionMigrationKey = "robot.ceddiTagPositionMigrationComplete"
+    private static let eduardDimensionsMigrationKey = "robot.eduardDimensionsMigrationComplete"
     private static let defaultNamespaceMigrationKey = "activeRobot.blue3DefaultMigrationComplete"
     private static let secretService = "EdukARt.RobotSSH"
 
@@ -233,6 +375,174 @@ final class RobotConfigurationStore: ObservableObject {
             configuration = .defaults
         }
         UserDefaults.standard.set(true, forKey: Self.defaultNamespaceMigrationKey)
+        isRobotSelected = UserDefaults.standard.object(forKey: Self.selectionKey) as? Bool ?? true
+        if let data = UserDefaults.standard.data(forKey: Self.simulationDimensionsKey),
+           let saved = try? JSONDecoder().decode(RobotDimensions.self, from: data) {
+            simulationDimensions = saved
+        }
+        if let data = UserDefaults.standard.data(forKey: Self.profilesKey),
+           let saved = try? JSONDecoder().decode([RobotProfile].self, from: data), !saved.isEmpty {
+            profiles = saved
+            let selectedID = UserDefaults.standard.string(forKey: Self.activeProfileKey) ?? RobotProfile.eduard.id
+            activeProfileID = saved.contains(where: { $0.id == selectedID }) ? selectedID : saved[0].id
+            configuration = activeProfile.rosConfiguration ?? .defaults
+        } else {
+            var eduard = RobotProfile.eduard
+            eduard.rosConfiguration = configuration
+            profiles = [eduard]
+        }
+        if !UserDefaults.standard.bool(forKey: Self.ceddiMigrationKey) {
+            for index in profiles.indices where profiles[index].kind == .cyberbrick {
+                if profiles[index].name.caseInsensitiveCompare("Hans") == .orderedSame ||
+                    profiles[index].name.caseInsensitiveCompare("Ceddi") == .orderedSame {
+                    profiles[index].name = "Ceddi"
+                    profiles[index].wifiSSID = "Ceddi_Green"
+                }
+            }
+            persistProfiles()
+            UserDefaults.standard.set(true, forKey: Self.ceddiMigrationKey)
+        }
+        if !UserDefaults.standard.bool(forKey: Self.ceddiTagRotationMigrationKey) {
+            for index in profiles.indices
+                where profiles[index].kind == .cyberbrick
+                    && profiles[index].name.caseInsensitiveCompare("Ceddi") == .orderedSame {
+                profiles[index].cyberbrickConfiguration?.aprilTagRotationDegrees = 180
+            }
+            persistProfiles()
+            UserDefaults.standard.set(true, forKey: Self.ceddiTagRotationMigrationKey)
+        }
+        if !UserDefaults.standard.bool(forKey: Self.ceddiDimensionsMigrationKey) {
+            for index in profiles.indices
+                where profiles[index].kind == .cyberbrick
+                    && profiles[index].name.caseInsensitiveCompare("Ceddi") == .orderedSame
+                    && profiles[index].dimensions.widthCM == 25
+                    && profiles[index].dimensions.lengthCM == 35 {
+                profiles[index].dimensions.widthCM = 18
+                profiles[index].dimensions.lengthCM = 19
+            }
+            persistProfiles()
+            UserDefaults.standard.set(true, forKey: Self.ceddiDimensionsMigrationKey)
+        }
+        if !UserDefaults.standard.bool(forKey: Self.ceddiTagPositionMigrationKey) {
+            for index in profiles.indices
+                where profiles[index].kind == .cyberbrick
+                    && profiles[index].name.caseInsensitiveCompare("Ceddi") == .orderedSame {
+                profiles[index].cyberbrickConfiguration?.aprilTagPosition = .back
+            }
+            persistProfiles()
+            UserDefaults.standard.set(true, forKey: Self.ceddiTagPositionMigrationKey)
+        }
+        if !UserDefaults.standard.bool(forKey: Self.eduardDimensionsMigrationKey) {
+            for index in profiles.indices
+                where profiles[index].kind == .ros
+                    && profiles[index].name.caseInsensitiveCompare("Eduard") == .orderedSame
+                    && profiles[index].dimensions == RobotDimensions() {
+                profiles[index].dimensions = .eduard
+            }
+            persistProfiles()
+            UserDefaults.standard.set(true, forKey: Self.eduardDimensionsMigrationKey)
+        }
+    }
+
+    var activeProfile: RobotProfile {
+        profiles.first(where: { $0.id == activeProfileID }) ?? RobotProfile.eduard
+    }
+
+    var activeDimensions: RobotDimensions {
+        isRobotSelected ? activeProfile.dimensions : simulationDimensions
+    }
+
+    func updateActiveDimensions(_ change: (inout RobotDimensions) -> Void) {
+        if isRobotSelected {
+            updateActiveProfile { change(&$0.dimensions) }
+        } else {
+            change(&simulationDimensions)
+            UserDefaults.standard.set(
+                try? JSONEncoder().encode(simulationDimensions),
+                forKey: Self.simulationDimensionsKey
+            )
+        }
+    }
+
+    var activeRobotAprilTagID: Int? {
+        activeProfile.kind == .cyberbrick
+            ? activeProfile.cyberbrickSettings.aprilTagID
+            : activeProfile.rosAprilTagID
+    }
+
+    func addProfile(name: String, kind: RobotKind) -> RobotProfile {
+        var profile = RobotProfile(id: UUID().uuidString, name: name, kind: kind)
+        if kind == .cyberbrick && name.caseInsensitiveCompare("Ceddi") == .orderedSame {
+            profile.wifiSSID = "Ceddi_Green"
+        }
+        profiles.append(profile)
+        persistProfiles()
+        selectProfile(profile.id)
+        return profile
+    }
+
+    func updateWiFiSSID(_ ssid: String, for id: String) {
+        guard let index = profiles.firstIndex(where: { $0.id == id }) else { return }
+        profiles[index].wifiSSID = ssid.trimmingCharacters(in: .whitespacesAndNewlines)
+        persistProfiles()
+    }
+
+    func renameProfile(_ id: String, to name: String) {
+        let trimmedName = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedName.isEmpty, let index = profiles.firstIndex(where: { $0.id == id }) else { return }
+        profiles[index].name = trimmedName
+        persistProfiles()
+    }
+
+    func deleteProfile(_ id: String) throws {
+        guard profiles.count > 1, let index = profiles.firstIndex(where: { $0.id == id }) else { return }
+        try Self.deletePassword(account: id == RobotProfile.eduard.id ? "activeRobot" : id)
+        profiles.remove(at: index)
+        if activeProfileID == id { selectProfile(profiles[0].id) }
+        persistProfiles()
+    }
+
+    func selectProfile(_ id: String) {
+        guard let profile = profiles.first(where: { $0.id == id }) else { return }
+        isRobotSelected = true
+        UserDefaults.standard.set(true, forKey: Self.selectionKey)
+        activeProfileID = id
+        configuration = profile.rosConfiguration ?? .defaults
+        UserDefaults.standard.set(id, forKey: Self.activeProfileKey)
+        UserDefaults.standard.set(try? JSONEncoder().encode(configuration), forKey: Self.key)
+    }
+
+    func deselectRobot() {
+        isRobotSelected = false
+        UserDefaults.standard.set(false, forKey: Self.selectionKey)
+    }
+
+    func recordUse() {
+        updateActiveProfile { $0.useCount += 1 }
+    }
+
+    func updateActiveProfile(_ change: (inout RobotProfile) -> Void) {
+        guard let index = profiles.firstIndex(where: { $0.id == activeProfileID }) else { return }
+        change(&profiles[index])
+        persistProfiles()
+    }
+
+    func updateActiveCyberbrickConfiguration(_ change: (inout CyberbrickConfiguration) -> Void) {
+        updateActiveProfile { profile in
+            guard profile.kind == .cyberbrick else { return }
+            var settings = profile.cyberbrickSettings
+            change(&settings)
+            profile.cyberbrickConfiguration = settings
+        }
+    }
+
+    func saveActiveProfile() {
+        persistProfiles()
+        selectProfile(activeProfileID)
+    }
+
+    private func persistProfiles() {
+        UserDefaults.standard.set(try? JSONEncoder().encode(profiles), forKey: Self.profilesKey)
     }
 
     private static func json(_ object: [String: Any]) -> String? {
@@ -265,23 +575,29 @@ final class RobotConfigurationStore: ObservableObject {
 
     func save(_ configuration: RobotConfiguration, password: String) throws {
         try configuration.validate()
-        try Self.savePassword(password)
+        try Self.savePassword(password, account: passwordAccount)
         UserDefaults.standard.set(try JSONEncoder().encode(configuration), forKey: Self.key)
         self.configuration = configuration
+        updateActiveProfile { $0.rosConfiguration = configuration }
     }
 
     func reset() throws {
-        try Self.deletePassword()
+        try Self.deletePassword(account: passwordAccount)
         try Self.deleteHostKey(host: configuration.host, port: configuration.sshPort)
         UserDefaults.standard.removeObject(forKey: Self.key)
         configuration = .defaults
+        updateActiveProfile { $0.rosConfiguration = .defaults }
+    }
+
+    private var passwordAccount: String {
+        activeProfileID == RobotProfile.eduard.id ? "activeRobot" : activeProfileID
     }
 
     var password: String {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: Self.secretService,
-            kSecAttrAccount as String: "activeRobot",
+            kSecAttrAccount as String: passwordAccount,
             kSecReturnData as String: true
         ]
         var result: CFTypeRef?
@@ -290,12 +606,12 @@ final class RobotConfigurationStore: ObservableObject {
         return String(data: data, encoding: .utf8) ?? ""
     }
 
-    private static func savePassword(_ password: String) throws {
-        if password.isEmpty { try deletePassword(); return }
+    private static func savePassword(_ password: String, account: String) throws {
+        if password.isEmpty { try deletePassword(account: account); return }
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: secretService,
-            kSecAttrAccount as String: "activeRobot"
+            kSecAttrAccount as String: account
         ]
         let status = SecItemUpdate(query as CFDictionary, [kSecValueData as String: Data(password.utf8)] as CFDictionary)
         if status == errSecItemNotFound {
@@ -321,11 +637,11 @@ final class RobotConfigurationStore: ObservableObject {
         }
     }
 
-    private static func deletePassword() throws {
+    private static func deletePassword(account: String) throws {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: secretService,
-            kSecAttrAccount as String: "activeRobot"
+            kSecAttrAccount as String: account
         ]
         let status = SecItemDelete(query as CFDictionary)
         guard status == errSecSuccess || status == errSecItemNotFound else {

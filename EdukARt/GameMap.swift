@@ -392,7 +392,7 @@ enum MapObjectType:
             return 0.18 // ToDo: size
 
         case .water:
-            return 0.40 // ToDo: size
+            return 0.32 // Matches the lake's 20% smaller size.
 
         case .rock:
             return nil
@@ -454,7 +454,7 @@ enum MapObjectType:
             return 0.8 // ToDo: size
 
         case .water:
-            return 0.10 // ToDo: size
+            return 0.08 // 20% smaller lake.
 
         default:
             return 0.3 // ToDo: size

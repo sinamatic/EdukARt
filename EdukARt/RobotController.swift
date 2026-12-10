@@ -17,13 +17,84 @@ import UIKit
 final class RobotController:
     ObservableObject {
 
-    enum Robot: String, CaseIterable, Identifiable {
-        case eduard = "Eduard"
+    @Published private(set) var activeRobot = RobotConfigurationStore.shared.activeProfile
+    @Published private(set) var hasSelectedRobot = RobotConfigurationStore.shared.isRobotSelected
+    @Published private(set) var currentWiFiSSID: String?
 
-        var id: String { rawValue }
+    private let wifiAccess = RobotWiFiAccess()
+    private var wifiSelectionTask: Task<Void, Never>?
+    private var lastObservedSSID: String?
+
+    var selectedRobot: RobotProfile? { hasSelectedRobot ? activeRobot : nil }
+
+    func selectRobot(_ profile: RobotProfile) {
+        if hasSelectedRobot && activeRobot.id == profile.id {
+            activeRobot = RobotConfigurationStore.shared.activeProfile
+            return
+        }
+        if hasSelectedRobot { disconnect() }
+        RobotConfigurationStore.shared.selectProfile(profile.id)
+        activeRobot = RobotConfigurationStore.shared.activeProfile
+        cyberbrickRobot = CyberbrickRobot(configuration: activeRobot.cyberbrickSettings)
+        hasSelectedRobot = true
+        driveMode = activeRobot.driveMode
+        if isSimulationVisible { toggleSimulationVisibility() }
+        controlMode = .real
+        if activeRobot.kind == .ros { eduard.reconnect() }
     }
 
-    @Published var activeRobot: Robot = .eduard
+    func refreshCyberbrickConfiguration() {
+        guard hasSelectedRobot && activeRobot.kind == .cyberbrick else { return }
+        stopCommandLoop()
+        let oldRobot = cyberbrickRobot
+        if isEnabled { Task { try? await oldRobot.setMotorsEnabled(false) } }
+        oldRobot.disconnect()
+        cyberbrickRobot = CyberbrickRobot(configuration: RobotConfigurationStore.shared.activeProfile.cyberbrickSettings)
+        isConnected = false
+        isEnabled = false
+    }
+
+    func updateSelectedRobotWiFiSSID(_ ssid: String) {
+        guard hasSelectedRobot else { return }
+        RobotConfigurationStore.shared.updateWiFiSSID(ssid, for: activeRobot.id)
+        activeRobot = RobotConfigurationStore.shared.activeProfile
+        refreshConnectedWiFi(forceSelection: true)
+    }
+
+    func refreshConnectedWiFi(forceSelection: Bool = false) {
+        let hasWiFiProfiles = RobotConfigurationStore.shared.profiles.contains {
+            !$0.wifiSSID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+        }
+        guard hasWiFiProfiles && isWifiReachable else { return }
+        wifiAccess.requestAccessIfNeeded()
+        wifiSelectionTask?.cancel()
+        wifiSelectionTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            let ssid = await self.wifiAccess.currentSSID()
+            guard !Task.isCancelled else { return }
+            self.currentWiFiSSID = ssid
+            guard let ssid else { return }
+            let hasChanged = self.lastObservedSSID != ssid
+            self.lastObservedSSID = ssid
+            guard hasChanged || forceSelection else { return }
+            let matches = RobotConfigurationStore.shared.profiles.filter { $0.wifiSSID == ssid }
+            if matches.count == 1, let profile = matches.first {
+                self.selectRobot(profile)
+            }
+        }
+    }
+
+    func deselectRobot() {
+        guard hasSelectedRobot else { return }
+        wifiSelectionTask?.cancel()
+        lastObservedSSID = currentWiFiSSID
+        disconnect()
+        eduard.disconnect()
+        RobotConfigurationStore.shared.deselectRobot()
+        hasSelectedRobot = false
+        controlMode = .simulation
+        if !isSimulationVisible { toggleSimulationVisibility() }
+    }
 
 
     // MARK: - Connection State
@@ -78,6 +149,10 @@ final class RobotController:
     let eduard:
         Eduard
 
+    private(set) var cyberbrickRobot = CyberbrickRobot(
+        configuration: RobotConfigurationStore.shared.activeProfile.cyberbrickSettings
+    )
+
     let eduardSimulation:
         EduardSimulation
 
@@ -99,7 +174,7 @@ final class RobotController:
         }
 
     @Published var driveMode:
-        RobotDriveMode = .mechanum
+        RobotDriveMode = RobotConfigurationStore.shared.activeProfile.driveMode
 
 
     // MARK: - AR Synchronization
@@ -319,6 +394,8 @@ final class RobotController:
     private var isCheckingConnection =
         false
 
+    private var isCyberbrickModeChanging = false
+
 
     // MARK: - Connection State
 
@@ -359,16 +436,7 @@ final class RobotController:
     private var effectiveControlMode:
         RobotControlMode {
 
-        // If the physical robot cannot receive commands,
-        // automatically fall back to the AR simulation.
-        if isConnected == false
-            || isEnabled == false
-            || (isSimulationVisible && realRobotPose == nil) {
-
-            return .simulation
-        }
-
-        return controlMode
+        isSimulationVisible ? .simulation : .real
     }
 
     var isSimulationDriveActive: Bool {
@@ -376,7 +444,7 @@ final class RobotController:
     }
 
     var isPhysicalDriveActive: Bool {
-        isConnected && isEnabled && effectiveControlMode != .simulation
+        hasSelectedRobot && isConnected && isEnabled && effectiveControlMode != .simulation
     }
 
 
@@ -446,6 +514,14 @@ final class RobotController:
         self.eduardOccluder =
             eduardOccluder
 
+        if !hasSelectedRobot {
+            isSimulationVisible = true
+            eduardSimulation.setVisible(true)
+            controlMode = .simulation
+        }
+        wifiAccess.onAuthorizationChange = { [weak self] in
+            self?.refreshConnectedWiFi()
+        }
         startConnectionChecks()
     }
 
@@ -456,6 +532,7 @@ final class RobotController:
             .invalidate()
 
         wifiMonitor.cancel()
+        wifiSelectionTask?.cancel()
 
         physicalOilEffectTask?
             .cancel()
@@ -653,6 +730,7 @@ final class RobotController:
     // ======================================================
 
     func connect() {
+        guard hasSelectedRobot && activeRobot.kind == .ros else { return }
 
         eduard.reconnect()
 
@@ -670,7 +748,7 @@ final class RobotController:
     }
 
     func checkConnection() {
-        guard isCheckingConnection == false else { return }
+        guard hasSelectedRobot && activeRobot.kind == .ros && isCheckingConnection == false else { return }
         isCheckingConnection =
             true
 
@@ -685,9 +763,20 @@ final class RobotController:
     }
 
     func disconnect() {
+        if hasSelectedRobot && activeRobot.kind == .cyberbrick && isEnabled {
+            let robot = cyberbrickRobot
+            Task {
+                try? await robot.setMotorsEnabled(false)
+                try? await robot.turnOffLights()
+            }
+        }
 
         cancelPhysicalOilEffect()
         stopCommandLoop()
+        if hasSelectedRobot && activeRobot.kind == .cyberbrick {
+            cyberbrickRobot.drive(.stop)
+            cyberbrickRobot.disconnect()
+        }
 
         eduard.stop()
         
@@ -735,6 +824,11 @@ final class RobotController:
     }
     
     func sendEnable() {
+        guard hasSelectedRobot else { return }
+        if activeRobot.kind == .cyberbrick {
+            setCyberbrickEnabled(true)
+            return
+        }
 
         // Recreate the UDP connection.
         //
@@ -768,6 +862,16 @@ final class RobotController:
 
 
     func sendDisable() {
+        guard hasSelectedRobot else { return }
+        if activeRobot.kind == .cyberbrick {
+            cancelPhysicalOilEffect()
+            stopJoystick()
+            stopMechanumRotation()
+            stopCommandLoop()
+            cyberbrickRobot.drive(.stop)
+            setCyberbrickEnabled(false)
+            return
+        }
         cancelPhysicalOilEffect()
         stopJoystick()
         stopMechanumRotation()
@@ -790,7 +894,43 @@ final class RobotController:
     }
 
 
+    private func setCyberbrickEnabled(_ enabled: Bool) {
+        guard !isCyberbrickModeChanging else { return }
+        isCyberbrickModeChanging = true
+        let robot = cyberbrickRobot
+        let profileID = activeRobot.id
+
+        Task { @MainActor [weak self] in
+            defer { self?.isCyberbrickModeChanging = false }
+            do {
+                try await robot.setMotorsEnabled(enabled)
+                guard let self, self.hasSelectedRobot, self.activeRobot.id == profileID,
+                      self.cyberbrickRobot === robot else {
+                    if enabled { try? await robot.setMotorsEnabled(false) }
+                    return
+                }
+                self.isConnected = true
+                self.isEnabled = enabled
+                if enabled { self.startCommandLoop() }
+                else { robot.disconnect() }
+                do {
+                    if enabled {
+                        try await robot.showEnabledLights()
+                    } else {
+                        try await robot.turnOffLights()
+                    }
+                    self.statusMessage = enabled ? "Cyberbrick enabled." : "Cyberbrick disabled."
+                } catch {
+                    self.statusMessage = "Cyberbrick motors \(enabled ? "enabled" : "disabled"); lights: \(error.localizedDescription)"
+                }
+            } catch {
+                self?.statusMessage = "Cyberbrick: \(error.localizedDescription)"
+            }
+        }
+    }
+
     func resetPhysicalRobot() {
+        guard hasSelectedRobot && activeRobot.kind == .ros else { return }
 
         print(
             "# ROBOT RESET | Start"
@@ -854,6 +994,9 @@ final class RobotController:
 
         driveMode =
             mode
+
+        RobotConfigurationStore.shared.updateActiveProfile { $0.driveMode = mode }
+        activeRobot.driveMode = mode
 
         stopJoystick()
 
@@ -2399,6 +2542,7 @@ final class RobotController:
 
             if let blockedObject =
                 collisionManager.blockingObject(
+                    actor: isSimulationDriveActive ? .simulation : .real,
                     robotPose:
                         pose,
 
@@ -2477,9 +2621,11 @@ final class RobotController:
         case .real:
 
             eduardSimulation.stop()
-            eduard.drive(
-                command
-            )
+            if hasSelectedRobot && activeRobot.kind == .cyberbrick {
+                if isEnabled { cyberbrickRobot.drive(command) }
+            } else {
+                eduard.drive(command)
+            }
 
 
         // --------------------------------------------------
@@ -2499,9 +2645,11 @@ final class RobotController:
 
         case .synchronized:
 
-            eduard.drive(
-                command
-            )
+            if hasSelectedRobot && activeRobot.kind == .cyberbrick {
+                if isEnabled { cyberbrickRobot.drive(command) }
+            } else {
+                eduard.drive(command)
+            }
 
             // The simulated position is supplied by
             // AprilTag #0 while synchronized.
@@ -2673,6 +2821,12 @@ final class RobotController:
         wifiMonitor.pathUpdateHandler = { [weak self] path in
             DispatchQueue.main.async {
                 self?.isWifiReachable = path.status == .satisfied
+                if path.status == .satisfied {
+                    self?.refreshConnectedWiFi()
+                } else {
+                    self?.currentWiFiSSID = nil
+                    self?.lastObservedSSID = nil
+                }
             }
         }
         wifiMonitor.start(queue: .global(qos: .utility))

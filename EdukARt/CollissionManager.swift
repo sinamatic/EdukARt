@@ -15,9 +15,12 @@ import simd
 
 final class CollisionManager {
 
-    // Eduard is approximately 38 x 41 cm.
-    let robotRadius:
-        Float = 0.205
+    // Collision checks use a circle around the robot's ground footprint.
+    func robotRadius(for actor: CollisionActor) -> Float {
+        let store = RobotConfigurationStore.shared
+        let dimensions = actor == .simulation ? store.simulationDimensions : store.activeDimensions
+        return Float(max(dimensions.widthCM, dimensions.lengthCM) / 200)
+    }
 
 
     // Objects currently touched by the robot.
@@ -102,7 +105,7 @@ final class CollisionManager {
 
 
             let collisionDistance =
-                robotRadius
+                robotRadius(for: actor)
                 +
                 triggerRadius
 
@@ -198,6 +201,7 @@ final class CollisionManager {
     // MARK: - Blocking Check
 
     func isMovementBlocked(
+        actor: CollisionActor = .real,
         robotPose:
             RobotPose,
 
@@ -218,6 +222,7 @@ final class CollisionManager {
     ) -> Bool {
 
         blockingObject(
+            actor: actor,
             robotPose:
                 robotPose,
 
@@ -240,6 +245,7 @@ final class CollisionManager {
 
 
     func blockingObject(
+        actor: CollisionActor = .real,
         robotPose:
             RobotPose,
 
@@ -303,7 +309,7 @@ final class CollisionManager {
 
             let boxSize = object.type.blockingBoxSize
             let minimumDistance =
-                robotRadius
+                robotRadius(for: actor)
                 + (boxSize == nil ? blockingRadius : 0)
                 + additionalSafetyMargin
 

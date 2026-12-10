@@ -77,7 +77,7 @@ final class AprilTagMapBuilder: ObservableObject {
         id: Int
     ) {
 
-        guard id != RobotConfigurationStore.shared.configuration.excludedAprilTagID else { return }
+        guard id != RobotConfigurationStore.shared.activeRobotAprilTagID else { return }
 
         // Reference must only be set once.
         guard referenceTagID == nil
@@ -121,7 +121,7 @@ final class AprilTagMapBuilder: ObservableObject {
 
         // --------------------------------------------------
         // The active robot tag is used for localization but never becomes a map object.
-        guard pose.id != RobotConfigurationStore.shared.configuration.excludedAprilTagID else { return }
+        guard pose.id != RobotConfigurationStore.shared.activeRobotAprilTagID else { return }
 
         // A reference tag must exist first
         // --------------------------------------------------

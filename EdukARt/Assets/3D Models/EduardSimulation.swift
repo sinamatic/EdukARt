@@ -921,8 +921,7 @@ final class EduardOccluder {
         let rotation =
             simd_quatf(
                 angle:
-                    pose.rotation
-                    + EduardModelAlignment.yawCorrection,
+                    pose.rotation,
 
                 axis:
                     SIMD3<Float>(
