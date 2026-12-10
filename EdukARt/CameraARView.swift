@@ -983,7 +983,8 @@ struct CameraARView: UIViewRepresentable {
                 .clearRuntimeGameARContent()
         }
 
-        let visibleObjects = creationMapObjects ?? gameController.activeMapObjects
+        let visibleObjects = creationMapObjects
+            ?? gameController.activeMapObjects.filter { $0.type != .treeTrigger }
         context.coordinator.updateRuntimeMapObjects(
             visibleObjects,
             revealedTreeIDs: creationMapObjects == nil
@@ -1712,10 +1713,11 @@ struct CameraARView: UIViewRepresentable {
 
 
                     // --------------------------------------------------
-                    // Robot tag #0
+                    // The robot tag is configured in Settings.
                     // --------------------------------------------------
 
-                    if detection.id == 0 {
+                    if let robotTagID = RobotConfigurationStore.shared.configuration.excludedAprilTagID,
+                       detection.id == robotTagID {
 
                         robotDetection =
                             detection

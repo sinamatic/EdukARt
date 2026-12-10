@@ -131,6 +131,20 @@ final class DriveRecorder: ObservableObject {
         return latest
     }
 
+    static func load(mapID: UUID, recordingID: UUID) throws -> DriveRecording {
+        let directory = FileManager.default.urls(
+            for: .documentDirectory, in: .userDomainMask
+        )[0].appendingPathComponent("Drives", isDirectory: true)
+        let url = directory.appendingPathComponent("\(mapID.uuidString)-\(recordingID.uuidString).json")
+        let decoder = JSONDecoder()
+        decoder.dateDecodingStrategy = .iso8601
+        let recording = try decoder.decode(DriveRecording.self, from: Data(contentsOf: url))
+        guard recording.mapID == mapID, recording.id == recordingID else {
+            throw RecordingError.empty
+        }
+        return recording
+    }
+
     private enum RecordingError: Error {
         case empty
     }

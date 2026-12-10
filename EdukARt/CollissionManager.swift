@@ -27,6 +27,10 @@ final class CollisionManager {
     private var activeCollisionIDs:
         [CollisionActor: Set<UUID>] = [:]
 
+    func isTouching(_ objectID: UUID, actor: CollisionActor) -> Bool {
+        activeCollisionIDs[actor]?.contains(objectID) == true
+    }
+
 
     // MARK: - Update
 

@@ -178,7 +178,7 @@ final class RobotController:
     var gameplaySpeedMultiplier:
         Double = 0.80
 
-    private var normalGameplaySpeedMultiplier:
+    @Published private var normalGameplaySpeedMultiplier:
         Double = 0.80
 
     private var coinBoostEndDate:
@@ -274,6 +274,8 @@ final class RobotController:
     private let obstacleDamageStep:
         Double = 0.10
 
+    private let shitZigzagSpeedFactor: Double = 0.30
+
     private let obstacleDamageCooldownDuration:
         TimeInterval = 10
 
@@ -344,6 +346,11 @@ final class RobotController:
                 * 100
             )
         )
+    }
+
+    var currentHealthPercent: Int {
+        // Use the existing damage and repair state as the health display.
+        max(0, min(100, Int((normalGameplaySpeedMultiplier / baseGameplaySpeedMultiplier * 100).rounded())))
     }
 
 
@@ -1950,7 +1957,7 @@ final class RobotController:
 
                 let diagonalComponent =
                     maximumLinearSpeed
-                    * 0.10
+                    * shitZigzagSpeedFactor
                     / sqrt(2.0)
 
                 let diagonalLeft =
@@ -2196,7 +2203,7 @@ final class RobotController:
         eduardSimulation.startShitEffect(duration: duration)
 
         // Consumenta's four alternating diagonal commands, confined to AR.
-        let component = maximumLinearSpeed * 0.10 / sqrt(2.0)
+        let component = maximumLinearSpeed * shitZigzagSpeedFactor / sqrt(2.0)
         let commands = [
             RobotDriveCommand(forward: component, sideways: component, rotation: 0),
             RobotDriveCommand(forward: component, sideways: -component, rotation: 0),

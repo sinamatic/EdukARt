@@ -7,6 +7,7 @@ struct RobotControlOverlay: View {
 
     var body: some View {
         let wifiStatus = controller.isWifiReachable ? "reachable" : "not reachable"
+        let connectionStatus = controller.isConnected ? "connected" : "not connected"
         let enabledStatus = controller.isEnabled ? "enabled" : "disabled"
 
         HStack(spacing: 7) {
@@ -40,16 +41,20 @@ struct RobotControlOverlay: View {
         .padding(20)
         .offset(y: -20)
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("Robot Status: WiFi \(wifiStatus), \(enabledStatus)")
+        .accessibilityLabel("Robot Status: WiFi \(wifiStatus), \(connectionStatus), \(enabledStatus)")
         .onAppear { controller.checkConnection() }
     }
 
     private var trafficLight: some View {
         VStack(spacing: 4) {
             statusDot(.red, controller.isWifiReachable == false)
-            statusDot(.yellow, controller.isWifiReachable && controller.isEnabled == false)
-            statusDot(.green, controller.isEnabled)
+            statusDot(.yellow, controller.isWifiReachable && isRobotReady == false)
+            statusDot(.green, isRobotReady)
         }
+    }
+
+    private var isRobotReady: Bool {
+        controller.isWifiReachable && controller.isConnected && controller.isEnabled
     }
 
     private func statusDot(_ color: Color, _ isActive: Bool) -> some View {

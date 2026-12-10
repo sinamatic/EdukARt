@@ -83,7 +83,7 @@ private extension RobotRemoteView {
             } label: {
                 HStack {
                     Image(systemName: "gearshape")
-                    Text("Settings")
+                    Text("Connection")
                         .font(.subheadline.weight(.bold))
                     Spacer()
                     Image(systemName: "chevron.down")
@@ -128,19 +128,6 @@ private extension RobotRemoteView {
                     }
                     .buttonStyle(.plain)
 
-                    Text("Drive Mode")
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(.white.opacity(0.68))
-
-                    Picker("Drive Mode", selection: Binding(
-                        get: { controller.driveMode },
-                        set: { controller.setDriveMode($0) }
-                    )) {
-                        ForEach(RobotDriveMode.allCases) { mode in
-                            Text(mode.rawValue).tag(mode)
-                        }
-                    }
-                    .pickerStyle(.segmented)
                 }
             }
         }

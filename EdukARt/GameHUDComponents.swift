@@ -15,12 +15,14 @@ struct GameARMenu: View {
     let isLiveSyncEnabled: Bool
     let canPlaceOnStart: Bool
     let canShowAR: Bool
+    let canPlayGhost: Bool
     let isExample: Bool
     let topInset: CGFloat
     let onPlaceOnStart: () -> Void
     let onSync: () -> Void
     let onToggleLiveSync: () -> Void
     let onToggleAR: () -> Void
+    let onPlayGhost: (() -> Void)?
 
     var body: some View {
         HStack(alignment: .top, spacing: 8) {
@@ -71,6 +73,13 @@ struct GameARMenu: View {
                     }
                     .disabled(!canShowAR)
 
+                    if let onPlayGhost {
+                        Button(action: onPlayGhost) {
+                            row(icon: "play.circle", title: "Best Ghost")
+                        }
+                        .disabled(!canPlayGhost)
+                    }
+
                     if isExample {
                         Text("Sync and Live Sync require AprilTags")
                             .font(.caption2)
@@ -81,7 +90,8 @@ struct GameARMenu: View {
                 .font(.caption.bold())
                 .foregroundStyle(.white)
                 .padding(.horizontal, 10)
-                .padding(.vertical, 9)
+                .padding(.top, 12)
+                .padding(.bottom, 9)
                 .background(.black.opacity(0.68))
                 .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                 .transition(.opacity.combined(with: .move(edge: .top)))
@@ -126,6 +136,8 @@ struct GameMinimapPanel: View {
     let shitDots: [ShitDot]
     let isLocalized: Bool
     let coinCount: String?
+    let speedPercent: Int?
+    let healthPercent: Int?
 
     var body: some View {
         GeometryReader { geometry in
@@ -171,6 +183,13 @@ struct GameMinimapPanel: View {
                         .background(.black.opacity(0.55))
                         .clipShape(Capsule())
                 }
+
+                if let speedPercent, let healthPercent {
+                    VStack(alignment: .trailing, spacing: 6) {
+                        statBadge(icon: "speedometer", value: "\(speedPercent)%")
+                        statBadge(icon: "heart.fill", value: "\(healthPercent)%")
+                    }
+                }
             }
             .frame(
                 maxWidth: .infinity,
@@ -182,6 +201,42 @@ struct GameMinimapPanel: View {
             .animation(.easeInOut(duration: 0.45), value: isLocalized)
             .allowsHitTesting(false)
         }
+    }
+
+    private func statBadge(icon: String, value: String) -> some View {
+        HStack(spacing: 5) {
+            Text(value)
+                .font(.caption.bold())
+            Image(systemName: icon)
+                .font(.title3)
+                .frame(width: 22)
+        }
+        .foregroundStyle(.white)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 5)
+        .background(.black.opacity(0.55))
+        .clipShape(Capsule())
+    }
+}
+
+struct MapScanDimOverlay: View {
+    let openingSize: CGFloat
+
+    var body: some View {
+        GeometryReader { geometry in
+            Path { path in
+                path.addRect(CGRect(origin: .zero, size: geometry.size))
+                let opening = CGRect(
+                    x: (geometry.size.width - openingSize) / 2,
+                    y: (geometry.size.height - openingSize) / 2,
+                    width: openingSize,
+                    height: openingSize
+                )
+                path.addPath(RoundedRectangle(cornerRadius: 18).path(in: opening))
+            }
+            .fill(.black.opacity(0.5), style: FillStyle(eoFill: true))
+        }
+        .allowsHitTesting(false)
     }
 }
 
@@ -198,11 +253,7 @@ struct MapLocalizationScreen: View {
             let mapSize = min(geometry.size.width, geometry.size.height)
 
             ZStack {
-                VStack(spacing: 0) {
-                    Color.black.opacity(0.5)
-                    Color.clear.frame(height: mapSize)
-                    Color.black.opacity(0.5)
-                }
+                MapScanDimOverlay(openingSize: mapSize)
 
                 StoredGameMapView(
                     map: map,
@@ -218,7 +269,7 @@ struct MapLocalizationScreen: View {
                 VStack(spacing: 12) {
                     Text("Localize Map")
                         .mapMenuTitleStyle()
-                    Text("Scan and hold AprilTag #\(map.referenceTagID) for 3 seconds. The red tag anchors your map.")
+                    Text("Scan Red reference tag for a few seconds. The red tag anchors your map.")
                         .mapMenuSubtitleStyle()
                         .frame(maxWidth: 340)
                 }
@@ -272,31 +323,17 @@ struct GameJoystickControls: View {
 }
 
 struct GameStatusBar: View {
-    let timeText: String?
-    let speedPercent: Int
-    let damageCount: Int?
+    let timeText: String
 
     var body: some View {
-        HStack(spacing: 8) {
-            if let timeText {
-                Text(timeText)
-                    .font(.headline.monospacedDigit())
-            }
-            Text("Speed \(speedPercent)%")
-                .font(.caption.bold())
-            if let damageCount {
-                Text("Damage \(damageCount)")
-                    .font(.caption.bold())
-            }
-        }
-        .foregroundStyle(.white)
-        .padding(.horizontal, 14)
-        .padding(.vertical, 8)
-        .background(.black.opacity(0.62))
-        .clipShape(Capsule())
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .padding(.top, 28)
-        .offset(y: -50)
-        .allowsHitTesting(false)
+        Text(timeText)
+            .font(.headline.monospacedDigit())
+            .foregroundStyle(.white)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .background(.black.opacity(0.62))
+            .clipShape(Capsule())
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .allowsHitTesting(false)
     }
 }

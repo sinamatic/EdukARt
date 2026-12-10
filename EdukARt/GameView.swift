@@ -28,8 +28,10 @@ struct GameView: View {
         GameController
     @StateObject private var driveRecorder = DriveRecorder()
     @StateObject private var ghostPlayback = GhostPlaybackController()
-    @State private var recordedDrive: DriveRecording?
+    @State private var bestRecordedDrive: DriveRecording?
+    @State private var lastFinishedDrive: DriveRecording?
     @State private var driveSaveError: String?
+    @State private var currentResultID = UUID()
 
     @State private var isMapLocalized =
         false
@@ -66,6 +68,7 @@ struct GameView: View {
 
     @State private var playerName =
         ""
+    @FocusState private var isNameFocused: Bool
 
     @State private var hasSavedFinishedResult =
         false
@@ -162,11 +165,20 @@ struct GameView: View {
                 controller.resetGameplayEffects()
 
                 configureGameController()
-                recordedDrive = try? DriveRecorder.load(mapID: map.id)
+                loadBestGhost()
 
                 if controller.isSimulationVisible && !hasPlacedAROnStart {
                     placeAROnStart()
                 }
+            }
+            .onChange(of: isMapLocalized) { _, _ in
+                showARIfNeeded()
+            }
+            .onChange(of: controller.isConnected) { _, _ in
+                showARIfNeeded()
+            }
+            .onChange(of: controller.realRobotPose == nil) { _, _ in
+                showARIfNeeded()
             }
             .onDisappear {
 
@@ -192,7 +204,6 @@ struct GameView: View {
             restartIconButton
             arRobotControl
             preRaceWarningBadges
-            startNewGameButton
             joystickControl
             timerDisplay
                 .allowsHitTesting(false)
@@ -276,6 +287,10 @@ struct GameView: View {
 
     // MARK: - Saved Game Map
 
+    private var visibleMapObjects: [PlacedMapObject] {
+        gameController.activeMapObjects.filter { $0.type != .treeTrigger }
+    }
+
     private var savedMapView: some View {
         Group {
             if isMapLocalized {
@@ -283,17 +298,19 @@ struct GameView: View {
                     map: map,
                     robotPose: controller.realRobotPose,
                     simulationPose: controller.isSimulationVisible ? simulationRobotPose : nil,
-                    runtimeMapObjects: gameController.activeMapObjects,
+                    runtimeMapObjects: visibleMapObjects,
                     shitDots: gameController.shitDots,
                     isLocalized: true,
-                    coinCount: "\(gameController.collectedCoins)/\(gameController.totalCoins)"
+                    coinCount: "\(gameController.collectedCoins)/\(gameController.totalCoins)",
+                    speedPercent: controller.currentSpeedPercent,
+                    healthPercent: controller.currentHealthPercent
                 )
             } else {
                 MapLocalizationScreen(
                     map: map,
                     robotPose: controller.realRobotPose,
                     simulationPose: controller.isSimulationVisible ? simulationRobotPose : nil,
-                    runtimeMapObjects: gameController.activeMapObjects,
+                    runtimeMapObjects: visibleMapObjects,
                     shitDots: gameController.shitDots
                 )
             }
@@ -338,55 +355,54 @@ struct GameView: View {
         if isNoDebugMode,
            isMapLocalized,
            !hasStartedGameplay,
-           countdownText == nil {
-            ZStack {
-                Button {
-                    if needsConnectionHint { showsConnectionHint = true }
-                    if !isRobotBehindStartLine { showsStartPositionHint = true }
-                    if isRobotReadyForRace && isRobotBehindStartLine {
-                        startCountdown()
+           countdownText == nil,
+           !ghostPlayback.isPlaying {
+            GeometryReader { geometry in
+                ZStack {
+                    Button {
+                        isARMenuOpen = false
+                        if needsConnectionHint { showsConnectionHint = true }
+                        if !isRobotBehindStartLine { showsStartPositionHint = true }
+                        if isRobotReadyForRace && isRobotBehindStartLine {
+                            startCountdown()
+                        }
+                    } label: {
+                        Text("Start Game")
+                            .font(.title2.bold())
+                            .frame(minWidth: 250, minHeight: 64)
                     }
-                } label: {
-                    Text("Start Game")
-                    .font(.title2.bold())
-                    .frame(minWidth: 250, minHeight: 64)
+                    .buttonStyle(.borderedProminent)
+                    .tint(Color("BrandGreen"))
+                    .offset(y: geometry.size.height * 0.02)
+
+                    VStack(spacing: 12) {
+                        if needsConnectionHint && showsConnectionHint {
+                            preRaceHint(
+                                "Connect and enable robot",
+                                detail: "Connect it via Wi-Fi and enable it with the top-right button.",
+                                color: Color(red: 0.48, green: 0.34, blue: 0.04)
+                            ) {
+                                showsConnectionHint = false
+                            }
+                        }
+
+                        if !isRobotBehindStartLine && showsStartPositionHint {
+                            preRaceHint(
+                                "Move robot behind the start line",
+                                detail: "Or use the AR Robot from the AR menu at the top left.",
+                                color: Color.red.opacity(0.75)
+                            ) {
+                                showsStartPositionHint = false
+                            }
+                        }
+
+                    }
+                    .frame(maxWidth: 340)
+                    .offset(y: -170 + geometry.size.height * 0.05)
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(Color("BrandGreen"))
-
-                VStack(spacing: 12) {
-                    if needsConnectionHint && showsConnectionHint {
-                        preRaceHint(
-                            "Connect to robot",
-                            detail: "Use the control at the top right, or choose Show AR from the AR menu.",
-                            color: Color(red: 0.48, green: 0.34, blue: 0.04)
-                        ) {
-                            showsConnectionHint = false
-                        }
-                    }
-
-                    if !isRobotBehindStartLine && showsStartPositionHint {
-                        preRaceHint(
-                            "Move robot behind the start line",
-                            detail: "The game can only start when the robot is behind the start line.",
-                            color: Color.red.opacity(0.75)
-                        ) {
-                            showsStartPositionHint = false
-                        }
-                    }
-
-                    if let recordedDrive, !ghostPlayback.isPlaying {
-                        Button("Play saved ghost") {
-                            startGhostPlayback(recordedDrive)
-                        }
-                        .buttonStyle(.borderedProminent)
-                    }
-                }
-                .frame(maxWidth: 340)
-                .offset(y: -170)
+                .frame(width: geometry.size.width, height: geometry.size.height)
+                .offset(y: 35)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .offset(y: 35)
         }
     }
 
@@ -442,103 +458,24 @@ struct GameView: View {
 
     @ViewBuilder
     private var restartIconButton: some View {
-
         if shouldShowTopRestartButton {
-
             Button {
-
                 startNewRace()
-
             } label: {
-
-                HStack(
-                    spacing:
-                        8
-                ) {
-
-                    Image(
-                        systemName:
-                            "arrow.counterclockwise"
-                    )
-                    .font(
-                        .title3.weight(
-                            .bold
-                        )
-                    )
-                    .frame(
-                        width:
-                            44,
-
-                        height:
-                            44
-                    )
-                    .background(
-                        .black.opacity(
-                            0.68
-                        )
-                    )
-                    .clipShape(
-                        Circle()
-                    )
-                    .overlay {
-                        Circle()
-                            .stroke(
-                                .white.opacity(
-                                    0.36
-                                ),
-                                lineWidth:
-                                    2
-                            )
-                    }
-
-                    Text(
-                        "Restart"
-                    )
-                    .font(
-                        .caption.bold()
-                    )
-                    .padding(
-                        .horizontal,
-                        10
-                    )
-                    .padding(
-                        .vertical,
-                        7
-                    )
-                    .background(
-                        .black.opacity(
-                            0.68
-                        )
-                    )
-                    .clipShape(
-                        Capsule()
-                    )
-                }
-                .foregroundStyle(
-                    .white
-                )
+                Image(systemName: "arrow.counterclockwise")
+                    .font(.title3.weight(.bold))
+                    .frame(width: 44, height: 44)
             }
-            .buttonStyle(
-                .plain
-            )
-            .frame(
-                maxWidth:
-                    .infinity,
-
-                maxHeight:
-                    .infinity,
-
-                alignment:
-                    .topLeading
-            )
-            .padding(
-                .top,
-                28
-            )
-            .padding(
-                .leading,
-                21
-            )
+            .buttonStyle(RobotStatusIconButtonStyle(isEnabled: false))
+            .overlay {
+                Circle()
+                    .stroke(.white.opacity(0.36), lineWidth: 2)
+                    .allowsHitTesting(false)
+            }
+            .accessibilityLabel("Restart")
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .padding(.top, 60)
+            .padding(.leading, 21)
         }
     }
 
@@ -567,8 +504,9 @@ struct GameView: View {
             isLiveSyncEnabled: controller.isLiveSyncEnabled,
             canPlaceOnStart: startLinePose != nil,
             canShowAR: true,
+            canPlayGhost: !ghostPlayback.isPlaying && (!hasStartedGameplay || gameController.phase != .racing),
             isExample: false,
-            topInset: shouldShowTopRestartButton ? 76 : 0,
+            topInset: 0,
             onPlaceOnStart: { placeAROnStart() },
             onSync: { controller.synchronizeSimulationToEduard() },
             onToggleLiveSync: {
@@ -583,58 +521,13 @@ struct GameView: View {
                 } else {
                     controller.toggleSimulationVisibility()
                 }
+            },
+            onPlayGhost: bestRecordedDrive.map { recording in
+                { startGhostPlayback(recording) }
             }
             )
         }
     }
-
-    @ViewBuilder
-    private var startNewGameButton: some View {
-
-        if isMapLocalized,
-           hasStartedGameplay,
-           countdownText == nil,
-           gameController.phase == .freeDrive {
-
-            Button {
-
-                startNewRace()
-
-            } label: {
-
-                Label(
-                    "Start New Game",
-                    systemImage:
-                        "arrow.counterclockwise"
-                )
-                .font(
-                    .title3.bold()
-                )
-                .frame(
-                    minWidth:
-                        260
-                )
-            }
-            .buttonStyle(
-                CenterGameButtonStyle()
-            )
-            .disabled(
-                isRobotBehindStartLine
-                    == false
-            )
-            .frame(
-                maxWidth:
-                    .infinity,
-
-                maxHeight:
-                    .infinity,
-
-                alignment:
-                    .center
-            )
-        }
-    }
-
 
     // MARK: - Joystick
 
@@ -837,6 +730,18 @@ struct GameView: View {
         }
     }
 
+    private func showARIfNeeded() {
+        guard isMapLocalized,
+              !controller.isConnected,
+              controller.realRobotPose == nil,
+              !controller.isSimulationVisible,
+              startLinePose != nil else { return }
+        placeAROnStart()
+        if !controller.isSimulationVisible {
+            controller.toggleSimulationVisibility()
+        }
+    }
+
 
     private var isRobotBehindStartLine:
         Bool {
@@ -919,7 +824,7 @@ struct GameView: View {
     }
 
 
-    private func startNewRace() {
+    private func startNewRace(autoStartIfReady: Bool = true) {
 
         if controller.isEnabled {
 
@@ -937,8 +842,11 @@ struct GameView: View {
             )
         driveRecorder.reset()
         driveSaveError = nil
+        lastFinishedDrive = nil
+        currentResultID = UUID()
         ghostPlayback.stop()
         controller.isGhostPlaybackActive = false
+        controller.setGameplayInputLocked(false)
 
         syncBlockingObjects()
 
@@ -960,7 +868,12 @@ struct GameView: View {
         isCountdownRunning =
             false
 
-        if isRobotBehindStartLine {
+        showARIfNeeded()
+        if controller.isSimulationVisible {
+            placeAROnStart()
+        }
+
+        if autoStartIfReady && isRobotBehindStartLine {
 
             startCountdown()
         }
@@ -983,14 +896,19 @@ struct GameView: View {
         }
     }
 
+    private func loadBestGhost() {
+        bestRecordedDrive = nil
+        for result in gameController.leaderboard {
+            guard let recordingID = result.recordingID,
+                  let recording = try? DriveRecorder.load(mapID: map.id, recordingID: recordingID)
+            else { continue }
+            bestRecordedDrive = recording
+            break
+        }
+    }
+
     private func closeFinishedOverlay() {
-
-        gameController
-            .continueAfterFinish()
-
-        controller.setGameplayInputLocked(
-            false
-        )
+        startNewRace(autoStartIfReady: false)
     }
 
 
@@ -1058,7 +976,7 @@ struct GameView: View {
                 realPose: controller.realRobotPose,
                 simulationPose: controller.eduardSimulation.pose
             ) {
-                recordedDrive = recording
+                lastFinishedDrive = recording
                 do {
                     try DriveRecorder.save(recording)
                     driveSaveError = nil
@@ -1165,9 +1083,7 @@ struct GameView: View {
            hasStartedGameplay,
            gameController.phase == .racing {
             GameStatusBar(
-                timeText: formattedTime(gameController.elapsedTime),
-                speedPercent: controller.currentSpeedPercent,
-                damageCount: gameController.obstacleHits
+                timeText: formattedTime(gameController.elapsedTime)
             )
         }
     }
@@ -1216,7 +1132,7 @@ struct GameView: View {
                     .bold,
 
                 design:
-                    .rounded
+                    .default
             )
         )
         .foregroundStyle(
@@ -1282,427 +1198,143 @@ struct GameView: View {
 
 
     private var finishView: some View {
-
         ScrollView {
-
-            VStack(
-                alignment:
-                    .center,
-
-                spacing:
-                    16
-            ) {
-
+            VStack(alignment: .leading, spacing: 16) {
                 HStack {
-
-                    Spacer()
-
+                    Color.clear.frame(width: 34, height: 34)
+                    Text("Finished")
+                        .font(.largeTitle.bold())
+                        .frame(maxWidth: .infinity)
                     Button {
-
                         closeFinishedOverlay()
-
                     } label: {
-
-                        Image(
-                            systemName:
-                                "xmark"
-                        )
-                        .font(
-                            .headline.bold()
-                        )
-                        .frame(
-                            width:
-                                34,
-
-                            height:
-                                34
-                        )
+                        Image(systemName: "xmark")
+                            .font(.headline.bold())
+                            .frame(width: 34, height: 34)
                     }
-                    .buttonStyle(
-                        .plain
-                    )
-                    .foregroundStyle(
-                        .white
-                    )
-                    .background(
-                        .white.opacity(
-                            0.12
-                        )
-                    )
-                    .clipShape(
-                        Circle()
-                    )
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.white)
+                    .background(.white.opacity(0.12), in: Circle())
                 }
 
-                Text(
-                    "Finished"
-                )
-                .font(
-                    .largeTitle.bold()
-                )
-                .foregroundStyle(
-                    .white
-                )
+                VStack(spacing: 6) {
+                    Text("Your Time")
+                        .font(.headline)
+                        .foregroundStyle(.white.opacity(0.76))
+                    Text(formattedTime(gameController.resultingTime))
+                        .font(.system(size: 52, weight: .bold).monospacedDigit())
+                        .foregroundStyle(Color("BrandGreen"))
+                    Text("Driving time: \(formattedTime(gameController.elapsedTime))")
+                        .font(.footnote)
+                        .foregroundStyle(.white.opacity(0.7))
+                    Text("Missing coins +\(formattedTime(gameController.coinTimePenalty)) · Itemboxes −\(formattedTime(gameController.itemboxTimeBonus))")
+                        .font(.caption)
+                        .foregroundStyle(.white.opacity(0.7))
+                        .multilineTextAlignment(.center)
+                }
+                .frame(maxWidth: .infinity)
 
-                Text(
-                    "Your Time"
-                )
-                .font(
-                    .headline
-                )
-                .foregroundStyle(
-                    .white.opacity(
-                        0.76
-                    )
-                )
-
-                Text(
-                    formattedTime(
-                        gameController.elapsedTime
-                    )
-                )
-                .font(
-                    .system(
-                        size:
-                            52,
-
-                        weight:
-                            .bold,
-
-                        design:
-                            .rounded
-                    )
-                    .monospacedDigit()
-                )
-                .foregroundStyle(
-                    Color(
-                        "BrandGreen"
-                    )
-                )
-                .frame(
-                    maxWidth:
-                        .infinity
-                )
-
-                resultSummary
-
-                resultingTimeSummary
-
-                TextField(
-                    "Name",
-                    text:
-                        $playerName
-                )
-                .textFieldStyle(
-                    .roundedBorder
-                )
-                .disabled(
-                    hasSavedFinishedResult
-                )
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Enter your name for the leaderboard")
+                        .font(.headline)
+                    TextField("Your name", text: $playerName)
+                        .focused($isNameFocused)
+                        .textInputAutocapitalization(.words)
+                        .autocorrectionDisabled()
+                        .padding(12)
+                        .background(.white.opacity(0.14), in: RoundedRectangle(cornerRadius: 10))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 10)
+                                .stroke(Color("BrandGreen"), lineWidth: 2)
+                        }
+                        .disabled(hasSavedFinishedResult)
+                }
 
                 Button {
-
                     gameController.saveFinishedResult(
-                        playerName:
-                            playerName
+                        playerName: playerName,
+                        id: currentResultID,
+                        recordingID: driveSaveError == nil ? lastFinishedDrive?.id : nil
                     )
-
-                    hasSavedFinishedResult =
-                        true
-
+                    hasSavedFinishedResult = true
+                    isNameFocused = false
+                    loadBestGhost()
                 } label: {
-
-                    Label(
-                        hasSavedFinishedResult
-                            ? "Saved"
-                            : "Save Result",
-                        systemImage:
-                            hasSavedFinishedResult
-                            ? "checkmark"
-                            : "square.and.arrow.down"
-                    )
-                    .frame(
-                        maxWidth:
-                            .infinity
-                    )
+                    Label(hasSavedFinishedResult ? "Saved" : "Save Result",
+                          systemImage: hasSavedFinishedResult ? "checkmark" : "square.and.arrow.down")
+                        .frame(maxWidth: .infinity)
                 }
-                .buttonStyle(
-                    ResultSaveButtonStyle()
-                )
-                .disabled(
-                    hasSavedFinishedResult
-                )
+                .buttonStyle(ResultSaveButtonStyle())
+                .disabled(hasSavedFinishedResult)
 
                 if let driveSaveError {
-                    Text(driveSaveError)
-                        .foregroundStyle(.red)
+                    Text(driveSaveError).foregroundStyle(.red)
                 }
 
-                if let recordedDrive {
-                    Button("Ghost wiedergeben") {
-                        startGhostPlayback(recordedDrive)
-                    }
-                    .buttonStyle(ResultSaveButtonStyle())
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Swipe right for more stats →")
+                        .font(.caption)
+                        .foregroundStyle(.white.opacity(0.68))
+                    LeaderboardTableView(
+                        results: [gameController.currentResult(
+                            playerName: playerName,
+                            id: currentResultID,
+                            recordingID: lastFinishedDrive?.id
+                        )],
+                        highlightedResultID: currentResultID,
+                        isCurrentRun: true
+                    )
                 }
+
+                Divider().overlay(.white.opacity(0.4))
 
                 leaderboardView
+
+                if let lastFinishedDrive {
+                    Button("Replay Last Ghost") {
+                        startGhostPlayback(lastFinishedDrive)
+                    }
+                    .buttonStyle(MapMenuButtonStyle(color: Color("BlackOverlay")))
+                    .frame(maxWidth: 320)
+                    .overlay {
+                        RoundedRectangle(cornerRadius: 18)
+                            .stroke(.white.opacity(0.8), lineWidth: 1)
+                            .allowsHitTesting(false)
+                    }
+                    .frame(maxWidth: .infinity)
+                }
+
+                Button("Start New Game") {
+                    closeFinishedOverlay()
+                }
+                .buttonStyle(MapMenuButtonStyle(color: Color("BrandGreen")))
+                .frame(maxWidth: 320)
+                .frame(maxWidth: .infinity)
             }
-            .padding(
-                18
-            )
-            .background(
-                .black.opacity(
-                    0.82
-                )
-            )
-            .clipShape(
-                RoundedRectangle(
-                    cornerRadius:
-                        8,
-
-                    style:
-                        .continuous
-                )
-            )
-            .padding(
-                24
-            )
+            .foregroundStyle(.white)
+            .padding(18)
+            .frame(maxWidth: 600)
+            .background(.black.opacity(0.82), in: RoundedRectangle(cornerRadius: 12))
+            .padding(.horizontal, 24)
+            .padding(.bottom, 24)
+            .frame(maxWidth: .infinity)
         }
-        .frame(
-            maxWidth:
-                .infinity,
-
-            maxHeight:
-                .infinity
-        )
-        .background(
-            .black.opacity(
-                0.35
-            )
-        )
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(.black.opacity(0.35))
+        .onAppear { isNameFocused = true }
+        .onDisappear { isNameFocused = false }
     }
-
-
-    private var resultSummary: some View {
-
-        ItemStatsTableView(
-            stats:
-                [
-                    ItemStat(
-                        emoji:
-                            "🪙",
-                        title:
-                            "Coins",
-                        value:
-                            "\(gameController.collectedCoins)/\(gameController.totalCoins)"
-                    ),
-                    ItemStat(
-                        emoji:
-                            "🎁",
-                        title:
-                            "Itemboxes",
-                        value:
-                            "\(gameController.collectedItemboxes)"
-                    ),
-                    ItemStat(
-                        emoji:
-                            "🥚",
-                        title:
-                            "Collected Eggs",
-                        value:
-                            "\(gameController.collectedEggs)"
-                    ),
-                    ItemStat(
-                        emoji:
-                            "🪺",
-                        title:
-                            "Delivered Eggs",
-                        value:
-                            "\(gameController.deliveredEggs)"
-                    ),
-                    ItemStat(
-                        emoji:
-                            "🛢",
-                        title:
-                            "Slipped on Oil",
-                        value:
-                            "\(gameController.oilHits)"
-                    ),
-                    ItemStat(
-                        emoji:
-                            "💩",
-                        title:
-                            "Road Pollution",
-                        value:
-                            "\(gameController.shitHits)"
-                    ),
-                    ItemStat(
-                        emoji:
-                            "🪨",
-                        title:
-                            "Crashed with Rock",
-                        value:
-                            "\(gameController.rockHits)"
-                    ),
-                    ItemStat(
-                        emoji:
-                            "🌳",
-                        title:
-                            "Crashed with Tree",
-                        value:
-                            "\(gameController.treeHits)"
-                    ),
-                    ItemStat(
-                        emoji:
-                            "⚡",
-                        title:
-                            "Final Speed",
-                        value:
-                            "\(controller.currentSpeedPercent)%"
-                    ),
-                    ItemStat(
-                        emoji:
-                            "⬇️",
-                        title:
-                            "Min Speed",
-                        value:
-                            "\(controller.minSpeedPercent)%"
-                    ),
-                    ItemStat(
-                        emoji:
-                            "⬆️",
-                        title:
-                            "Max Speed",
-                        value:
-                            "\(controller.maxSpeedPercent)%"
-                    )
-                ]
-        )
-    }
-
-
-    private var resultingTimeSummary: some View {
-
-        VStack(
-            spacing:
-                6
-        ) {
-
-            Text(
-                "Resulting Time"
-            )
-            .font(
-                .caption.bold()
-            )
-            .foregroundStyle(
-                .white.opacity(
-                    0.68
-                )
-            )
-
-            Text(
-                formattedTime(
-                    gameController.resultingTime
-                )
-            )
-            .font(
-                .system(
-                    size:
-                        32,
-
-                    weight:
-                        .bold,
-
-                    design:
-                        .rounded
-                )
-                .monospacedDigit()
-            )
-            .foregroundStyle(
-                Color(
-                    "BrandGreen"
-                )
-            )
-
-            Text(
-                "\(gameController.missingCoins) missing coins x 5s = +\(formattedTime(gameController.coinTimePenalty))"
-            )
-            .font(
-                .caption2.bold()
-            )
-            .foregroundStyle(
-                .white.opacity(
-                    0.62
-                )
-            )
-
-            Text(
-                "\(gameController.collectedItemboxes) itemboxes x 20s = -\(formattedTime(gameController.itemboxTimeBonus))"
-            )
-            .font(
-                .caption2.bold()
-            )
-            .foregroundStyle(
-                .white.opacity(
-                    0.62
-                )
-            )
-        }
-        .frame(
-            maxWidth:
-                .infinity
-        )
-        .padding(
-            10
-        )
-        .background(
-            .white.opacity(
-                0.08
-            )
-        )
-        .clipShape(
-            RoundedRectangle(
-                cornerRadius:
-                    8,
-
-                style:
-                    .continuous
-            )
-        )
-    }
-
 
     private var leaderboardView: some View {
-
-        VStack(
-            alignment:
-                .leading,
-
-            spacing:
-                8
-        ) {
-
-            Text(
-                "Leaderboard"
-            )
-            .font(
-                .headline
-            )
-            .foregroundStyle(
-                .white
-            )
-
+        VStack(alignment: .leading, spacing: 8) {
+            Text("Leaderboard")
+                .font(.headline)
             LeaderboardResultsView(
-                results:
-                    Array(
-                        gameController.leaderboard.prefix(
-                            10
-                        )
-                    )
+                results: gameController.leaderboard,
+                highlightedResultID: hasSavedFinishedResult ? currentResultID : nil
             )
         }
     }
-
 
     private func formattedTime(
         _ time:
@@ -1737,122 +1369,13 @@ struct ItemStat:
 }
 
 
-struct ItemStatsTableView: View {
-
-    let stats:
-        [ItemStat]
-
-    private let columns =
-        [
-            GridItem(
-                .flexible(),
-                spacing:
-                    8
-            ),
-            GridItem(
-                .flexible(),
-                spacing:
-                    8
-            )
-        ]
-
-
-    var body: some View {
-
-        LazyVGrid(
-            columns:
-                columns,
-
-            alignment:
-                .leading,
-
-            spacing:
-                8
-        ) {
-
-            ForEach(
-                stats
-            ) { stat in
-
-                HStack(
-                    spacing:
-                        8
-                ) {
-
-                    Text(
-                        stat.emoji
-                    )
-                    .font(
-                        .title3
-                    )
-                    .frame(
-                        width:
-                            28
-                    )
-
-                    VStack(
-                        alignment:
-                            .leading,
-
-                        spacing:
-                            1
-                    ) {
-
-                        Text(
-                            stat.title
-                        )
-                        .font(
-                            .caption2.bold()
-                        )
-                        .foregroundStyle(
-                            .white.opacity(
-                                0.66
-                            )
-                        )
-
-                        Text(
-                            stat.value
-                        )
-                        .font(
-                            .subheadline.bold()
-                        )
-                        .foregroundStyle(
-                            .white
-                        )
-                    }
-
-                    Spacer(
-                        minLength:
-                            0
-                    )
-                }
-                .padding(
-                    8
-                )
-                .background(
-                    .white.opacity(
-                        0.08
-                    )
-                )
-                .clipShape(
-                    RoundedRectangle(
-                        cornerRadius:
-                            8,
-
-                        style:
-                            .continuous
-                    )
-                )
-            }
-        }
-    }
-}
-
-
 struct LeaderboardTableView: View {
 
     let results:
         [GameResult]
+
+    var highlightedResultID: UUID? = nil
+    var isCurrentRun = false
 
     @State private var selectedResultID:
         UUID?
@@ -1861,7 +1384,7 @@ struct LeaderboardTableView: View {
         CGFloat = 36
 
     private let nameColumnWidth:
-        CGFloat = 118
+        CGFloat = 104
 
     private let valueColumnWidth:
         CGFloat = 54
@@ -1872,7 +1395,7 @@ struct LeaderboardTableView: View {
         ScrollView(
             .horizontal,
             showsIndicators:
-                false
+                true
         ) {
 
             VStack(
@@ -1936,17 +1459,14 @@ struct LeaderboardTableView: View {
 
                 ForEach(
                     Array(
-                        results.prefix(
-                            10
-                        )
-                        .enumerated()
+                        results.enumerated()
                     ),
                     id:
                         \.element.id
                 ) { index, result in
 
                     let isSelected =
-                        selectedResultID == result.id
+                        selectedResultID == result.id || highlightedResultID == result.id
 
                     HStack(
                         spacing:
@@ -1954,7 +1474,7 @@ struct LeaderboardTableView: View {
                     ) {
 
                         Text(
-                            "#\(index + 1)"
+                            isCurrentRun ? "Run" : "#\(index + 1)"
                         )
                         .font(
                             .caption.bold()
@@ -2055,6 +1575,7 @@ struct LeaderboardTableView: View {
                     }
                 }
             }
+            .padding(.bottom, 3)
         }
     }
 
@@ -2357,6 +1878,8 @@ struct LeaderboardResultsView: View {
     let results:
         [GameResult]
 
+    var highlightedResultID: UUID? = nil
+
 
     var body: some View {
 
@@ -2378,74 +1901,10 @@ struct LeaderboardResultsView: View {
 
             LeaderboardTableView(
                 results:
-                    results
+                    results,
+                highlightedResultID: highlightedResultID
             )
         }
-    }
-}
-
-
-private struct CenterGameButtonStyle: ButtonStyle {
-
-    @Environment(\.isEnabled)
-    private var isEnabled
-
-
-    func makeBody(
-        configuration:
-            Configuration
-    ) -> some View {
-
-        configuration.label
-            .frame(
-                maxWidth:
-                    .infinity
-            )
-            .foregroundStyle(
-                .white
-            )
-            .padding(
-                .horizontal,
-                24
-            )
-            .padding(
-                .vertical,
-                16
-            )
-            .background(
-                Color(
-                    "BrandGreen"
-                )
-                .opacity(
-                    isEnabled == false
-                    ? 0.24
-                    : configuration.isPressed
-                    ? 0.54
-                    : 0.70
-                )
-            )
-            .clipShape(
-                RoundedRectangle(
-                    cornerRadius:
-                        18,
-
-                    style:
-                        .continuous
-                )
-            )
-            .scaleEffect(
-                configuration.isPressed
-                ? 0.95
-                : 1
-            )
-            .animation(
-                .easeOut(
-                    duration:
-                        0.12
-                ),
-                value:
-                    configuration.isPressed
-            )
     }
 }
 
@@ -2508,7 +1967,7 @@ struct SwipeBackDisabler:
         context: Context
     ) -> UIViewController {
 
-        UIViewController()
+        SwipeBackBlockerController()
     }
 
 
@@ -2517,26 +1976,33 @@ struct SwipeBackDisabler:
         context: Context
     ) {
 
+        (uiViewController as? SwipeBackBlockerController)?.blockSwipe()
         DispatchQueue.main.async {
-
-            uiViewController
-                .navigationController?
-                .interactivePopGestureRecognizer?
-                .isEnabled =
-                false
+            (uiViewController as? SwipeBackBlockerController)?.blockSwipe()
         }
     }
 
 
-    static func dismantleUIViewController(
-        _ uiViewController: UIViewController,
-        coordinator: ()
-    ) {
+}
 
-        uiViewController
-            .navigationController?
-            .interactivePopGestureRecognizer?
-            .isEnabled =
-            true
+private final class SwipeBackBlockerController: UIViewController, UIGestureRecognizerDelegate {
+    override func viewDidAppear(_ animated: Bool) {
+        super.viewDidAppear(animated)
+        blockSwipe()
+    }
+
+    override func viewDidLayoutSubviews() {
+        super.viewDidLayoutSubviews()
+        blockSwipe()
+    }
+
+    func blockSwipe() {
+        guard let gesture = navigationController?.interactivePopGestureRecognizer else { return }
+        gesture.delegate = self
+        gesture.isEnabled = false
+    }
+
+    func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        false
     }
 }

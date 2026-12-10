@@ -154,12 +154,7 @@ struct CreateMapView: View {
                     .frame(width: geometry.size.width, height: geometry.size.height)
                     .clipped()
 
-                VStack(spacing: 0) {
-                    Color.black.opacity(0.5)
-                    Color.clear.frame(height: mapSize)
-                    Color.black.opacity(0.5)
-                }
-                .allowsHitTesting(false)
+                MapScanDimOverlay(openingSize: mapSize)
                 .opacity(creationStep == .createMap && editingMap == nil ? 1 : 0)
 
                 if editingMap == nil || isMapLocalized {

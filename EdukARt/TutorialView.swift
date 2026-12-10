@@ -2,10 +2,12 @@ import SwiftUI
 import UIKit
 import PDFKit
 import MessageUI
+import SwiftUIJoystick
 
 enum TutorialStep: Int {
     case welcome
     case connection
+    case controls
     case emergencyStop
 }
 
@@ -27,7 +29,9 @@ struct TutorialArrowAnchorsKey: PreferenceKey {
 
 struct TutorialView: View {
     let step: TutorialStep
+    let robotName: String
     let isWifiReachable: Bool
+    let isRobotConnected: Bool
     let isRobotEnabled: Bool
     let onNext: () -> Void
     let onBack: () -> Void
@@ -43,7 +47,7 @@ struct TutorialView: View {
                     Text("Game Guide")
                         .font(.headline)
                     Spacer()
-                    Text("\(step.rawValue + 1) / 3")
+                    Text("\(step.rawValue + 1) / 4")
                         .monospacedDigit()
                     Button(action: onClose) {
                         Image(systemName: "xmark.circle.fill")
@@ -63,10 +67,13 @@ struct TutorialView: View {
                         case .welcome:
                             TutorialTagsPage()
                         case .connection:
-                            TutorialConnectionPage(isWifiReachable: isWifiReachable)
+                            TutorialConnectionPage(robotName: robotName, isWifiReachable: isWifiReachable)
+                        case .controls:
+                            TutorialControlsPage()
                         case .emergencyStop:
                             TutorialPowerPage(
                                 isWifiReachable: isWifiReachable,
+                                isRobotConnected: isRobotConnected,
                                 isRobotEnabled: isRobotEnabled
                             )
                         }
@@ -168,7 +175,7 @@ struct TutorialTagsPage: View {
                 .font(.footnote)
                 .foregroundStyle(.white.opacity(0.7))
 
-            Text(isGerman ? "Weniger als 3 m Abstand zueinander." : "Keep the tags less than 3 m apart.")
+            Text(isGerman ? "Platziere sie möglichst mit weniger als 3m Abstand zueinander." : "Keep the tags less than 3 m apart.")
                 .font(.footnote)
                 .foregroundStyle(.white.opacity(0.7))
 
@@ -222,6 +229,7 @@ struct TutorialTagsPage: View {
 }
 
 private struct TutorialConnectionPage: View {
+    let robotName: String
     let isWifiReachable: Bool
 
     var body: some View {
@@ -234,7 +242,7 @@ private struct TutorialConnectionPage: View {
                 .foregroundStyle(Color("BrandGreen"))
                 .accessibilityHidden(true)
 
-            Text("Connect to Eduard's Wi-Fi network.")
+            Text("Connect to \(robotName)'s Wi-Fi network.")
                 .font(.title3)
                 .multilineTextAlignment(.center)
 
@@ -280,9 +288,59 @@ private struct TutorialConnectionPage: View {
     }
 }
 
+private struct TutorialControlsPage: View {
+    @StateObject private var joystickMonitor = JoystickMonitor()
+    @StateObject private var turnJoystickMonitor = JoystickMonitor()
+
+    var body: some View {
+        VStack(spacing: 24) {
+            Text("Drive the robot")
+                .font(.title2.bold())
+
+            GeometryReader { geometry in
+                let scale = min(1, geometry.size.width / 336)
+                VStack(spacing: 8) {
+                    JoystickView(
+                        joystickMonitor: joystickMonitor,
+                        turnJoystickMonitor: turnJoystickMonitor,
+                        width: 180,
+                        shape: .circle
+                    )
+                    .allowsHitTesting(false)
+
+                    HStack(alignment: .top, spacing: 20) {
+                        Text("Turn left / Turn right")
+                            .frame(width: 120)
+                        Text("Forward / Backward\nMecanum: sideways left / right")
+                            .frame(width: 180)
+                    }
+                    .font(.subheadline.bold())
+                    .multilineTextAlignment(.center)
+                    .padding(.horizontal, 8)
+                }
+                .frame(width: 336)
+                .scaleEffect(scale, anchor: .topLeading)
+                .frame(width: 336 * scale, height: 245 * scale, alignment: .topLeading)
+                .frame(maxWidth: .infinity, alignment: .center)
+            }
+            .frame(height: 245)
+
+            Text("Use both joysticks together to drift.")
+                .font(.headline)
+                .foregroundStyle(Color("BrandGreen"))
+                .multilineTextAlignment(.center)
+        }
+    }
+}
+
 private struct TutorialPowerPage: View {
     let isWifiReachable: Bool
+    let isRobotConnected: Bool
     let isRobotEnabled: Bool
+
+    private var isRobotReady: Bool {
+        isWifiReachable && isRobotConnected && isRobotEnabled
+    }
 
     var body: some View {
         VStack(spacing: 28) {
@@ -292,8 +350,8 @@ private struct TutorialPowerPage: View {
             HStack(spacing: 24) {
                 VStack(spacing: 12) {
                     statusDot(.red, isWifiReachable == false)
-                    statusDot(.yellow, isWifiReachable && isRobotEnabled == false)
-                    statusDot(.green, isRobotEnabled)
+                    statusDot(.yellow, isWifiReachable && isRobotReady == false)
+                    statusDot(.green, isRobotReady)
                 }
                 .padding(12)
                 .background(.black.opacity(0.58), in: RoundedRectangle(cornerRadius: 12))
@@ -309,8 +367,8 @@ private struct TutorialPowerPage: View {
             .accessibilityElement(children: .ignore)
             .accessibilityLabel("Robot status")
             .accessibilityValue(
-                isRobotEnabled ? "Green, enabled" :
-                    isWifiReachable ? "Yellow, disabled" : "Red, Wi-Fi unavailable"
+                isRobotReady ? "Green, connected and enabled" :
+                    isWifiReachable ? "Yellow, not connected or disabled" : "Red, Wi-Fi unavailable"
             )
 
             Text("Enable or disable the robot here. In an emergency or after losing the connection, press once or twice until the status light turns green again.")

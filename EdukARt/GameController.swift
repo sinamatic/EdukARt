@@ -56,6 +56,7 @@ struct GameCoin:
     let id:
         UUID
 
+
     let position:
         SIMD2<Float>
 }
@@ -69,6 +70,8 @@ struct GameResult:
 
     let id:
         UUID
+
+    let recordingID: UUID?
 
     let playerName:
         String
@@ -679,6 +682,14 @@ final class GameController:
             )
         }
 
+        // An egg can be collected while the robot is already touching the cup.
+        if carriedEggCount > 0,
+           let eggCup = collidableObjects.first(where: {
+               $0.type == .eggCup && collisionManager.isTouching($0.id, actor: actor)
+           }) {
+            deliverEggsToEggCup(eggCup)
+        }
+
         collectCoins(
             robotPose:
                 pose,
@@ -750,16 +761,7 @@ final class GameController:
     }
 
 
-    func saveFinishedResult(
-        playerName:
-            String
-    ) {
-
-        guard phase == .finished
-        else {
-            return
-        }
-
+    func currentResult(playerName: String, id: UUID, recordingID: UUID?) -> GameResult {
         let trimmedName =
             playerName
                 .trimmingCharacters(
@@ -767,10 +769,11 @@ final class GameController:
                         .whitespacesAndNewlines
                 )
 
-        let result =
-            GameResult(
+        return GameResult(
                 id:
-                    UUID(),
+                    id,
+
+                recordingID: recordingID,
 
                 playerName:
                     trimmedName.isEmpty
@@ -831,13 +834,12 @@ final class GameController:
                 score:
                     0
             )
+    }
 
-        leaderboard.append(
-            result
-        )
-
+    func saveFinishedResult(playerName: String, id: UUID, recordingID: UUID?) {
+        guard phase == .finished else { return }
+        leaderboard.append(currentResult(playerName: playerName, id: id, recordingID: recordingID))
         leaderboard.sort { $0.rankingTime < $1.rankingTime }
-
         saveLeaderboard()
     }
 

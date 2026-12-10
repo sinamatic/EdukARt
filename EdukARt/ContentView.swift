@@ -45,13 +45,25 @@ struct ContentView: View {
                 if let tutorialStep {
                     TutorialView(
                         step: tutorialStep,
+                        robotName: robotController.activeRobot.rawValue,
                         isWifiReachable: robotController.isWifiReachable,
+                        isRobotConnected: robotController.isConnected,
                         isRobotEnabled: robotController.isEnabled,
                         onNext: {
-                            self.tutorialStep = tutorialStep == .welcome ? .connection : .emergencyStop
+                            switch tutorialStep {
+                            case .welcome: self.tutorialStep = .connection
+                            case .connection: self.tutorialStep = .controls
+                            case .controls: self.tutorialStep = .emergencyStop
+                            case .emergencyStop: break
+                            }
                         },
                         onBack: {
-                            self.tutorialStep = tutorialStep == .emergencyStop ? .connection : .welcome
+                            switch tutorialStep {
+                            case .welcome: break
+                            case .connection: self.tutorialStep = .welcome
+                            case .controls: self.tutorialStep = .connection
+                            case .emergencyStop: self.tutorialStep = .controls
+                            }
                         },
                         onClose: { self.tutorialStep = nil }
                     )
@@ -63,6 +75,7 @@ struct ContentView: View {
                     onControlInteraction: {
                         if tutorialStep == .emergencyStop,
                            robotController.isWifiReachable,
+                           robotController.isConnected,
                            robotController.isEnabled {
                             tutorialStep = nil
                         }

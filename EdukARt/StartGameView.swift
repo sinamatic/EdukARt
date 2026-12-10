@@ -78,6 +78,7 @@ struct StartGameView: View {
                                 eduardModelStore: eduardModelStore,
                                 controller: controller
                             )
+                            .background(SwipeBackDisabler())
                         }
                     } label: {
                         Text("Start Game")
@@ -85,7 +86,7 @@ struct StartGameView: View {
                     .buttonStyle(MapMenuButtonStyle(color: Color("BrandGreen")))
                     .accessibilityLabel(selectedMap.map { "Start Game with \($0.name)" } ?? "Start Game without Map")
                 }
-                .padding(.bottom, 48)
+                .padding(.bottom, 68)
             }
             .frame(maxHeight: .infinity, alignment: .top)
         }

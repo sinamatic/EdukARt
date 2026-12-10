@@ -23,6 +23,7 @@ struct MainMenuView: View {
                         controller: controller,
                         gameMapStore: gameMapStore
                     )
+                    .background(SwipeBackDisabler())
                 } label: {
                     Text("Start Game")
                 }
@@ -30,6 +31,7 @@ struct MainMenuView: View {
 
                 NavigationLink {
                     RobotRemoteView(controller: controller)
+                        .background(SwipeBackDisabler())
                 } label: {
                     Text("\(controller.activeRobot.rawValue) Remote")
                 }
@@ -37,6 +39,7 @@ struct MainMenuView: View {
 
                 NavigationLink {
                     SettingsView(controller: controller)
+                        .background(SwipeBackDisabler())
                 } label: {
                     Text("Settings")
                 }
@@ -44,6 +47,7 @@ struct MainMenuView: View {
 
                 NavigationLink {
                     ScoresView(gameMapStore: gameMapStore)
+                        .background(SwipeBackDisabler())
                 } label: {
                     Text("Scores")
                 }
@@ -52,6 +56,7 @@ struct MainMenuView: View {
 
                 NavigationLink {
                     InfoView(controller: controller)
+                        .background(SwipeBackDisabler())
                 } label: {
                     Text("Infos")
                 }
@@ -75,8 +80,8 @@ struct MainMenuView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 18))
             }
             .accessibilityLabel("Open game guide")
-            .padding(.top, 58)
-            .padding(.leading, 30)
+            .padding(.top, 52)
+            .padding(.leading, 20)
         }
         .overlay(alignment: .bottom) {
             MainMenuFooter()
@@ -86,6 +91,7 @@ struct MainMenuView: View {
         .onAppear {
             controller.resetForManualControl()
         }
+        .background(SwipeBackDisabler())
     }
 
     private struct MainMenuFooter: View {

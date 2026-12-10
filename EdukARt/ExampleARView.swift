@@ -34,7 +34,9 @@ struct ExampleARView: View {
                 runtimeMapObjects: nil,
                 shitDots: [],
                 isLocalized: true,
-                coinCount: nil
+                coinCount: nil,
+                speedPercent: isPlaced ? controller.currentSpeedPercent : nil,
+                healthPercent: isPlaced ? controller.currentHealthPercent : nil
             )
 
             if !isPlaced || showsItemGuidance {
@@ -98,6 +100,7 @@ struct ExampleARView: View {
                 isLiveSyncEnabled: false,
                 canPlaceOnStart: isPlaced,
                 canShowAR: isPlaced,
+                canPlayGhost: false,
                 isExample: true,
                 topInset: 10,
                 onPlaceOnStart: {
@@ -110,7 +113,8 @@ struct ExampleARView: View {
                 },
                 onSync: {},
                 onToggleLiveSync: {},
-                onToggleAR: { controller.toggleSimulationVisibility() }
+                onToggleAR: { controller.toggleSimulationVisibility() },
+                onPlayGhost: nil
             )
 
             if isPlaced {
@@ -123,11 +127,6 @@ struct ExampleARView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
                 .padding(.bottom, 30)
 
-                GameStatusBar(
-                    timeText: nil,
-                    speedPercent: controller.currentSpeedPercent,
-                    damageCount: nil
-                )
             }
         }
         .navigationTitle("Example AR")

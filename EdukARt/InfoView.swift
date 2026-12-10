@@ -342,17 +342,8 @@ private struct InfoToolsSection: View {
             Text(text("Robot and AR tools", "Roboter- und AR-Werkzeuge"))
                 .font(.title2.bold())
                 .foregroundStyle(Color("BrandGreen"))
-            Text(text("Reset the robot's drive state or explore how AR coordinates are mapped.", "Setze den Fahrzustand des Roboters zurück oder sieh dir die AR-Koordinatensysteme an."))
+            Text(text("Explore how AR coordinates are mapped.", "Sieh dir an, wie die AR-Koordinatensysteme zusammenhängen."))
                 .foregroundStyle(.white.opacity(0.8))
-
-            Button {
-                controller.resetPhysicalRobot()
-            } label: {
-                Label(text("Reset Robot Drive", "Roboterantrieb zurücksetzen"), systemImage: "arrow.triangle.2.circlepath")
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(InfoToolButtonStyle())
-            toolDescription(text("Clears game effects and restarts the physical robot's drive state.", "Entfernt Spieleffekte und startet den Fahrzustand des echten Roboters neu."))
 
             toolLink(text("ARKit world coordinates", "ARKit-Weltkoordinaten"), "arkit", text("Shows ARKit's world origin and axes.", "Zeigt den ARKit-Weltursprung und seine Achsen.")) {
                 ShowARkitCoordinateSystem()
@@ -374,7 +365,7 @@ private struct InfoToolsSection: View {
 
     private func toolLink<Destination: View>(_ title: String, _ icon: String, _ explanation: String, @ViewBuilder destination: () -> Destination) -> some View {
         VStack(alignment: .leading, spacing: 5) {
-            NavigationLink(destination: destination) {
+            NavigationLink(destination: destination().background(SwipeBackDisabler())) {
                 Label(title, systemImage: icon).frame(maxWidth: .infinity)
             }
             .buttonStyle(InfoToolButtonStyle())
