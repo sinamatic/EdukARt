@@ -118,15 +118,15 @@ This table consolidates all component-and-responsibility tables from the thesis 
 | `CollissionManager.swift` | • Detects entry and exit events in two-dimensional interaction areas.<br>• Checks movement commands against blocking obstacles. |
 | `ContentView.swift` | • Starts asynchronous preloading of the virtual Eduard model while the opening logo is displayed. |
 | `Course.swift` | • Collects track-drawing input.<br>• Removes redundant points, smooths the line, and resamples it into the processed track centerline. |
-| `CoursesView.swift` | • Provides the interface for creating and managing stored courses. |
-| `CreateMapView.swift` | • Hosts the Create Map, Draw Road, and Items / Obstacles stages of course creation. |
+| `CyberbrickRobot.swift` | • Sends drive and lighting commands to the Cyberbrick robot and controls its motor state. |
+| `CreateMapView.swift` | • Guides AprilTag scanning, road drawing, and item placement in the live AR view. |
 | `Eduard.swift` | • Provides the interface to the physical Eduard.<br>• Translates application requests into robot-specific commands.<br>• Sends movement commands through the ROS2 interface via the UDP bridge.<br>• Stores selected lighting colors and maps lighting requests to Eduard's modes.<br>• Generates the rainbow lighting effect.<br>• Uses Pingx for reachability checks. |
 | `EduardModelStore.swift` | • Loads and retains the virtual Eduard model for reuse, reducing loading delays when opening the AR view. |
 | `EduardSimulation.swift` | • Applies movement commands to the virtual Eduard and animates its wheels.<br>• Includes the simulated robot representation and the occlusion controller; physical robot occlusion uses a configurable box. |
 | `edukart_ros2_receiver.py` | • Runs on the robot.<br>• Receives application commands over UDP.<br>• Passes commands to ROS2 by publishing messages or calling services. |
 | `GameController.swift` | • Maintains active game state and processes interactions.<br>• Coordinates gameplay effects and haptic feedback.<br>• Generates coins along the processed track.<br>• Measures race time and maintains bonuses, penalties, and results.<br>• Stores course-specific leaderboard results locally. |
 | `GameMap.swift` | • Defines object types, placement data, and object-specific properties, including models, scales, and interaction radii.<br>• Combines the reference marker, recorded marker positions and orientations, processed track, and placed objects into a complete course. |
-| `GameMapStore.swift` | • Saves and loads courses locally in `game-maps.json`.<br>• Manages updates and deletion of stored courses. |
+| `GameMapStore.swift` | • Saves and loads courses locally in `game-maps.json`.<br>• Manages updates and deletion of stored courses.<br>• Imports and shares courses as JSON files. |
 | `GameMapView.swift` | • Combines the recorded marker map with the editable track.<br>• Forwards drawing input to track processing.<br>• Creates placed objects from map input and applies object-specific placement rules. |
 | `GameView.swift` | • Coordinates race preparation, countdown, and result display.<br>• Connects gameplay requests to shared robot controls.<br>• Supports restarting a race while retaining the current course alignment. |
 | `JoystickMonitor` (SwiftUIJoystick) | • Stores joystick positions.<br>• Makes input changes available to the application. |
@@ -177,8 +177,8 @@ The final race time is the elapsed time **plus 5 s for each uncollected coin, mi
 
 1. Connect the iPhone to `Eduard_Green`. Use **Robot Remote** to check connectivity, enable the robot, and test movement and lighting.
 2. Arrange `tag36h11` AprilTags on the floor and mount **tag 0** on Eduard. The documented markers have a 12 cm outer dimension and a 9.6 cm black detection boundary. Floor markers must remain in their recorded positions.
-3. Open **Courses → Create Course**. Scan the floor markers to create the map. Tag 0 is reserved for robot localization and excluded from floor-map creation. The reference uses 20 valid pose estimates within 1.5 m of the camera; additional markers use ten measurements and must lie within 3 m of an already mapped marker.
-4. In **Draw Road**, draw one continuous track from start to finish. In **Items / Obstacles**, drag elements onto the map, then name and save the course.
+3. Open **Start Game → Create Course**. Scan the floor markers to create the map. Tag 0 is reserved for robot localization and excluded from floor-map creation. The reference uses 20 valid pose estimates within 1.5 m of the camera; additional markers use ten measurements and must lie within 3 m of an already mapped marker.
+4. In **Draw Road**, tap the AR view to place road points from start to finish. In **Items / Obstacles**, select an element and tap its position in the AR view, then name and save the course.
 5. Open **Start Game**, choose the course, and scan its highlighted reference marker to restore alignment. Position the robot behind the start, select **I'm Ready**, and wait for the countdown.
 6. Follow the robot with the camera while driving, collect coins and bonuses, and reach the finish. The robot is disabled automatically at the end. Save the result under a player name and compare runs in **Scores**.
 
@@ -193,11 +193,18 @@ The thesis demonstrates technical feasibility with the tested Eduard and iPhone 
 - The game does not enforce staying within the road boundaries or following the complete route. Missed-coin penalties encourage track following.
 - Overlapping lighting effects can replace one another without restoring the previous effect. A consistent priority system remains future work.
 - The virtual Eduard supports testing and comparison, but some behavior, particularly swimming controls, still differs from the physical robot.
-- Gameplay balance, additional robot platforms, multiplayer, and cross-platform support remain areas for further development.
+- Gameplay balance, further robot platforms, multiplayer, and cross-platform support remain areas for further development.
 
 ## Releases
 
-### Version 1.2 — Current development
+### Version 1.3 — AR course creation and Cyberbrick support
+
+- Moved course creation into the live AR view: scan AprilTags, tap to draw and edit the road, and place items and obstacles directly in the scene.
+- Combined course selection and management with Start Game; courses can now be imported and shared as JSON files.
+- Added the small Cyberbrick robot as a playable physical robot, including in-app setup for wheels, LEDs, and its AprilTag.
+- Reworked robot selection so players can choose a configured physical robot or use the virtual AR Eduard; added Cyberbrick firmware and setup tools to the repository.
+
+### Version 1.2
 
 - Removed password protection from course creation and editing and restored the Courses button below Start Game.
 - Added **Start without Map**. A tap on an ARKit-detected horizontal floor plane places a temporary, two-meter example track with start and finish lines, the virtual Eduard, and examples of the available AR items and obstacles. The existing joystick controls drive Eduard in simulation only. The minimap indicates that no AprilTags are present.

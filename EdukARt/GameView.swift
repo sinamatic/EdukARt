@@ -366,7 +366,8 @@ struct GameView: View {
                             .font(.title2.bold())
                             .frame(minWidth: 250, minHeight: 64)
                     }
-                    .buttonStyle(MapMenuButtonStyle(color: Color("BrandGreen")))
+                    .buttonStyle(.borderedProminent)
+                    .tint(Color("BrandGreen"))
                     .offset(y: geometry.size.height * 0.02)
 
                     VStack(spacing: 12) {
