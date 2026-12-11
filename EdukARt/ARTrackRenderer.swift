@@ -258,6 +258,7 @@ final class ARTrackRenderer {
         trackPoints: [StoredTrackPoint],
         rawTrackPoints: [StoredTrackPoint] = [],
         aprilTags: [StoredAprilTag] = [],
+        showsFinishLine: Bool = true,
         parent: Entity
     ) {
 
@@ -338,6 +339,7 @@ final class ARTrackRenderer {
         addStartFinishMarkers(
             path:
                     path,
+                showsFinishLine: showsFinishLine,
                 parent:
                     trackRoot
         )
@@ -1360,6 +1362,7 @@ final class ARTrackRenderer {
 
     private func addStartFinishMarkers(
         path: [SIMD3<Float>],
+        showsFinishLine: Bool,
         parent: Entity
     ) {
 
@@ -1397,13 +1400,15 @@ final class ARTrackRenderer {
                )
 
 
-           makeMarker(
-               imageName: "Finish",
-               position: finishPosition,
-               // Readable while approaching from the start.
-               direction: -finishDirection,
-               parent: parent
-           )
+           if showsFinishLine {
+               makeMarker(
+                   imageName: "Finish",
+                   position: finishPosition,
+                   // Readable while approaching from the start.
+                   direction: -finishDirection,
+                   parent: parent
+               )
+           }
 
 
            // DEBUG

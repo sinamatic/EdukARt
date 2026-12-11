@@ -11,6 +11,7 @@ enum CompactMinimapLayout {
 
 struct GameARMenu: View {
     @Binding var isOpen: Bool
+    @Environment(\.displayScale) private var displayScale
     let isSimulationVisible: Bool
     let isLiveSyncEnabled: Bool
     let canPlaceOnStart: Bool
@@ -37,11 +38,6 @@ struct GameARMenu: View {
                     .accessibilityLabel("AR Menu")
             }
             .buttonStyle(RobotStatusIconButtonStyle(isEnabled: isOpen))
-            .overlay {
-                Circle()
-                    .stroke(.white.opacity(0.36), lineWidth: 2)
-                    .allowsHitTesting(false)
-            }
 
             if isOpen {
                 VStack(alignment: .leading, spacing: 10) {
@@ -94,6 +90,10 @@ struct GameARMenu: View {
                 .padding(.bottom, 9)
                 .background(.black.opacity(0.68))
                 .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay {
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .strokeBorder(.white, lineWidth: 1 / displayScale)
+                }
                 .transition(.opacity.combined(with: .move(edge: .top)))
             }
         }
@@ -129,6 +129,7 @@ struct GameARMenu: View {
 }
 
 struct GameMinimapPanel: View {
+    @Environment(\.displayScale) private var displayScale
     let map: GameMap?
     let robotPose: RobotPose?
     let simulationPose: RobotPose?
@@ -157,7 +158,7 @@ struct GameMinimapPanel: View {
                         RoundedRectangle(cornerRadius: 8)
                             .fill(.black.opacity(0.5))
                         RoundedRectangle(cornerRadius: 8)
-                            .stroke(.white.opacity(0.7), lineWidth: 1)
+                            .strokeBorder(.white, lineWidth: 1 / displayScale)
                         Text("No AprilTags")
                             .font(.subheadline.bold())
                             .foregroundStyle(.white)
@@ -266,7 +267,7 @@ struct MapLocalizationScreen: View {
                 .frame(width: mapSize, height: mapSize)
                 .position(x: geometry.size.width / 2, y: geometry.size.height / 2)
 
-                VStack(spacing: 12) {
+                VStack(spacing: 20) {
                     Text("Localize Map")
                         .mapMenuTitleStyle()
                     Text("Scan Red reference tag for a few seconds. The red tag anchors your map.")

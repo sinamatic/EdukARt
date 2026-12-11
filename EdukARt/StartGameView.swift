@@ -52,7 +52,7 @@ struct StartGameView: View {
                     Button("Import Courses") {
                         isImportingCourses = true
                     }
-                    .buttonStyle(MapMenuButtonStyle(color: Color("BlackOverlay")))
+                    .buttonStyle(MapMenuButtonStyle(color: .black.opacity(0.86)))
 
                     NavigationLink {
                         CreateMapView(
@@ -65,7 +65,7 @@ struct StartGameView: View {
                     } label: {
                         Text("Create Course")
                     }
-                    .buttonStyle(MapMenuButtonStyle(color: Color("BlackOverlay")))
+                    .buttonStyle(MapMenuButtonStyle(color: .black.opacity(0.86)))
 
                     NavigationLink {
                         if let selectedMap {
@@ -189,10 +189,6 @@ struct MapMenuBackground<Content: View>: View {
                     .ignoresSafeArea()
             }
 
-            Color.black
-                .opacity(0.68)
-                .ignoresSafeArea()
-
             if DeviceLayout.isPad {
                 content
                     .frame(maxWidth: 680)
@@ -216,12 +212,12 @@ struct MapMenuPanel<Content: View>: View {
     @ViewBuilder let content: Content
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 20) {
             content
         }
         .frame(maxHeight: fillsHeight ? .infinity : nil, alignment: .top)
         .padding(18)
-        .background(Color.black.opacity(0.76))
+        .background(Color.black.opacity(0.86))
         .clipShape(RoundedRectangle(cornerRadius: 18))
     }
 }

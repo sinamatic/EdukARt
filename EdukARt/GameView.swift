@@ -366,8 +366,7 @@ struct GameView: View {
                             .font(.title2.bold())
                             .frame(minWidth: 250, minHeight: 64)
                     }
-                    .buttonStyle(.borderedProminent)
-                    .tint(Color("BrandGreen"))
+                    .buttonStyle(MapMenuButtonStyle(color: Color("BrandGreen")))
                     .offset(y: geometry.size.height * 0.02)
 
                     VStack(spacing: 12) {
@@ -462,11 +461,6 @@ struct GameView: View {
                     .frame(width: 44, height: 44)
             }
             .buttonStyle(RobotStatusIconButtonStyle(isEnabled: false))
-            .overlay {
-                Circle()
-                    .stroke(.white.opacity(0.36), lineWidth: 2)
-                    .allowsHitTesting(false)
-            }
             .accessibilityLabel("Restart")
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .padding(.top, 60)
@@ -1317,11 +1311,6 @@ struct GameView: View {
                     }
                     .buttonStyle(MapMenuButtonStyle(color: Color("BlackOverlay")))
                     .frame(maxWidth: 320)
-                    .overlay {
-                        RoundedRectangle(cornerRadius: 18)
-                            .stroke(.white.opacity(0.8), lineWidth: 1)
-                            .allowsHitTesting(false)
-                    }
                     .frame(maxWidth: .infinity)
                 }
 
@@ -2069,6 +2058,10 @@ private struct BackButtonOnly: ViewModifier {
                         dismiss()
                     } label: {
                         Label("Back", systemImage: "chevron.left")
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 7)
+                            .background(.black.opacity(0.86), in: RoundedRectangle(cornerRadius: 8))
                     }
                 }
             }

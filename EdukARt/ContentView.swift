@@ -6,43 +6,26 @@ struct ContentView: View {
     @StateObject private var gameMapStore = GameMapStore()
     @Environment(\.scenePhase) private var scenePhase
 
-    @State private var showLogo = true
+    @State private var isLoading = true
     @State private var tutorialStep: TutorialStep?
 
     var body: some View {
         ZStack {
-            if showLogo {
-                Group {
-                    if DeviceLayout.isPad {
-                        IPadKeyvisualBackground()
-                    } else {
-                        Image("Keyvisual")
-                            .resizable()
-                            .scaledToFill()
-                    }
-                }
-                .ignoresSafeArea()
-                .task {
-                    Task {
-                        await eduardModelStore.load()
-                    }
-                    try? await Task.sleep(for: .seconds(2))
-                    showLogo = false
-                }
-            } else {
-                NavigationStack {
-                    MainMenuView(
-                        eduardModelStore: eduardModelStore,
-                        controller: robotController,
-                        gameMapStore: gameMapStore,
-                        onShowTutorial: { tutorialStep = .welcome }
-                    )
-                }
-                .ignoresSafeArea()
-                .preferredColorScheme(.dark)
-                .allowsHitTesting(tutorialStep == nil)
-                .accessibilityHidden(tutorialStep != nil)
+            NavigationStack {
+                MainMenuView(
+                    eduardModelStore: eduardModelStore,
+                    controller: robotController,
+                    gameMapStore: gameMapStore,
+                    showsMenuContent: !isLoading,
+                    onShowTutorial: { tutorialStep = .welcome }
+                )
+            }
+            .ignoresSafeArea()
+            .preferredColorScheme(.dark)
+            .allowsHitTesting(!isLoading && tutorialStep == nil)
+            .accessibilityHidden(isLoading || tutorialStep != nil)
 
+            if !isLoading {
                 if let tutorialStep {
                     TutorialView(
                         step: tutorialStep,
@@ -74,15 +57,19 @@ struct ContentView: View {
                     controller: robotController,
                     showsTutorialHint: tutorialStep == .emergencyStop,
                     onControlInteraction: {
-                        if tutorialStep == .emergencyStop,
-                           robotController.isWifiReachable,
-                           robotController.isConnected,
-                           robotController.isEnabled {
+                        if tutorialStep == .emergencyStop {
                             tutorialStep = nil
                         }
                     }
                 )
             }
+        }
+        .task {
+            Task {
+                await eduardModelStore.load()
+            }
+            try? await Task.sleep(for: .seconds(2))
+            isLoading = false
         }
         .task {
             robotController.refreshConnectedWiFi()

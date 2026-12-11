@@ -64,6 +64,7 @@ struct MapDisplayTag:
 // MARK: - Map Canvas View
 
 struct MapCanvasView: View {
+    @Environment(\.displayScale) private var displayScale
 
     let data:
         MapDisplayData
@@ -280,10 +281,10 @@ struct MapCanvasView: View {
                 cornerRadius:
                     cornerRadius
             )
-            .stroke(
+            .strokeBorder(
                 borderColor,
                 lineWidth:
-                    borderLineWidth
+                    borderLineWidth / displayScale
             )
         }
     }

@@ -1128,6 +1128,7 @@ struct CameraARView: UIViewRepresentable {
         private var previewPoints: [SIMD2<Float>] = []
         private var renderedTrackPoints: [SIMD2<Float>] = []
         private var renderedRawTrackPoints: [SIMD2<Float>] = []
+        private var renderedFinishLineVisible = true
         var selectedRoadPointIndex: Int?
         private var previewSelectedRoadPointIndex: Int?
         private var previewIsMovingSelection = false
@@ -1496,11 +1497,14 @@ struct CameraARView: UIViewRepresentable {
         func syncRoadPreview(force: Bool = false) {
             guard let course = roadCourse, let mapRoot else { return }
             let roadPoints = isRoadCaptureActive ? course.previewTrackPoints() : course.trackPoints
-            if force || roadPoints != renderedTrackPoints || course.rawPoints != renderedRawTrackPoints {
+            let showsFinishLine = !isRoadCaptureActive
+            if force || roadPoints != renderedTrackPoints || course.rawPoints != renderedRawTrackPoints
+                || showsFinishLine != renderedFinishLineVisible {
                 if roadPoints.count >= 2 {
                     trackRenderer.render(
                         trackPoints: roadPoints.map { StoredTrackPoint(x: $0.x, z: $0.y) },
                         rawTrackPoints: course.storedRawPoints(),
+                        showsFinishLine: showsFinishLine,
                         parent: mapRoot
                     )
                 } else {
@@ -1508,6 +1512,7 @@ struct CameraARView: UIViewRepresentable {
                 }
                 renderedTrackPoints = roadPoints
                 renderedRawTrackPoints = course.rawPoints
+                renderedFinishLineVisible = showsFinishLine
             }
 
             let points = isRoadCaptureActive ? course.rawPoints : []

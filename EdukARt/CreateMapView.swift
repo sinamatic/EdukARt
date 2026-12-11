@@ -340,14 +340,9 @@ struct CreateMapView: View {
     }
 
     private var headerView: some View {
-        VStack(spacing: 12) {
-            VStack(spacing: 2) {
-                Text(creationStep.stepLabel)
-                    .font(.headline.bold())
-                    .foregroundStyle(.white.opacity(0.82))
-                Text(creationStep.title)
-                    .mapMenuTitleStyle()
-            }
+        VStack(spacing: 20) {
+            Text(creationStep.title)
+                .mapMenuTitleStyle()
             creationStep.subtitle(referenceTagID: mapBuilder.referenceTagID)
                 .mapMenuSubtitleStyle()
                 .lineLimit(4)
@@ -1193,17 +1188,6 @@ private enum CreationStep {
             .itemsObstacles
         case .itemsObstacles:
             nil
-        }
-    }
-
-    var stepLabel: String {
-        switch self {
-        case .createMap:
-            "Step 1/3"
-        case .drawRoad:
-            "Step 2/3"
-        case .itemsObstacles:
-            "Step 3/3"
         }
     }
 
